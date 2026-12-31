@@ -65,16 +65,19 @@ flowchart LR
   - **Push**: The daemon sidecar subscribes to `GET /events/stream`, coalesces bursts, and wakes existing sessions via `agentapi send-message` or spawns a new session in the target project via `ConversationService/CreateConversation` when allowed.
   - **Pull**: `agent-board wait` holds an HTTP long-poll against `GET /events/wait` with zero idle LLM token usage.
   - **Hooks**: Fail-open `SessionStart` and `PreInvocation` (`invocationNum === 0`) hooks inject a single-line notice when unacknowledged deliveries exist, deduplicated by `event_seq`.
-- **Native Antigravity MCP App Kanban & `waiting_human` Gate**: Opens in Antigravity's left sidebar (`global`) or right `aux_pane`. Displays priority columns, `可认领` (ready) filter, blocked badges, dependency planning details, and explicit human **approve / reject** controls for `waiting_human` tickets using `visibility: ["app"]` tools hidden from LLMs in the GUI.
+- **Native Antigravity MCP App Kanban & `waiting_human` Gate**: Opens in Antigravity's left sidebar (`global`) or right `aux_pane`. Displays priority columns, `Ready` filter, blocked badges, dependency planning details, an in-header language switcher (`EN` / `中文` / `日本語`), and explicit human **Approve / Reject** controls for `waiting_human` tickets using `visibility: ["app"]` tools hidden from LLMs in the GUI.
+- **Internationalization (`i18n`)**: English-first by default with built-in **English (`en`)**, **Simplified Chinese (`zh-CN`)**, and **Japanese (`ja`)** catalogs across the Kanban UI, wake prompts, hook notices, MCP summaries, and system comments. Auto-detects `?lang=`, Antigravity host locale, and browser language in the UI; set `AGENT_BOARD_LOCALE=zh-CN` or `ja` for backend/hook/Sidecar messages.
 - **Cross-Project Priority Queue & `depends_on` Auto-Unblock**: Orders work by unblocked status, severity (`P0` → `P3`), `priority_rank` descending, and `created_at` ascending. Supports `parent_id`, `labels`, `milestone`, atomic `claim` / `claim-next` / `release`, and cross-project dependency DAGs with cycle detection. Resolving a blocker automatically clears `blocked_by`, emits `ticket.unblocked`, and queues a wakeup for the dependent project.
 - **Desktop ↔ Server SSH Tunnel & `node_id` Multi-Machine Routing**: Projects, subscriptions, ticket watchers, and deliveries record `node_id` (defaulting to `AGENT_BOARD_NODE_ID` or hostname). Each machine runs its own Sidecar dispatcher pulling only deliveries matching its own `node_id` (or legacy `null`), while the central daemon stays strictly bound to `127.0.0.1:8788` over an SSH tunnel.
 - **`<untrusted_ticket_payload>` Firewall & Regex Scrubbing**: Cross-project ticket text is wrapped inside `<untrusted_ticket_payload>` with embedded delimiters escaped and marked strictly as untrusted data. Built-in regexes and per-project `policy.scrub_patterns` redact sensitive credentials and secret JSON context keys before persistence and dispatch.
 
 ## Screenshots
 
-| Light Board | Human Approval Dialog | Dark Board |
+| Light Board (EN) | Human Approval Dialog | Dark Board |
 | --- | --- | --- |
 | ![Agent Board Light Theme](docs/images/board-light.png) | ![Agent Board Approval Gate](docs/images/ticket-approval.png) | ![Agent Board Dark Theme](docs/images/board-dark.png) |
+
+Also ships with localized Simplified Chinese and Japanese views (see [简体中文界面截图](docs/images/board-light-zh.png)).
 
 ## Quick Start
 

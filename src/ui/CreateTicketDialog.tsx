@@ -6,12 +6,13 @@ import {
   type TicketKind,
   type TicketSeverity,
 } from '../shared/types.js';
-import { KIND_LABELS } from './labels.js';
+import type { UiMessages } from './i18n.js';
 
 interface CreateTicketDialogProps {
   open: boolean;
   projects: Project[];
   defaultTarget?: string;
+  messages: UiMessages;
   onClose: () => void;
   onCreate: (input: {
     source_project: string;
@@ -31,7 +32,7 @@ interface CreateTicketDialogProps {
 function parseCsvList(raw: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const part of raw.split(/[,，]/)) {
+  for (const part of raw.split(/[,，、]/)) {
     const value = part.trim();
     if (!value || seen.has(value)) continue;
     seen.add(value);
@@ -44,6 +45,7 @@ export function CreateTicketDialog({
   open,
   projects,
   defaultTarget,
+  messages: t,
   onClose,
   onCreate,
 }: CreateTicketDialogProps) {
@@ -123,7 +125,7 @@ export function CreateTicketDialog({
       setDependsOnInput('');
       dialogRef.current?.close();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建工单失败');
+      setError(err instanceof Error ? err.message : t.create.createFailed);
     } finally {
       setSubmitting(false);
     }
@@ -138,10 +140,10 @@ export function CreateTicketDialog({
     >
       <div className="ab-dialog-header">
         <h1 id={titleId} className="ab-dialog-title">
-          新建协作工单
+          {t.create.title}
         </h1>
         <button type="button" className="ab-btn ab-btn-sm" onClick={() => dialogRef.current?.close()}>
-          取消
+          {t.create.cancelBtn}
         </button>
       </div>
 
@@ -154,7 +156,7 @@ export function CreateTicketDialog({
           )}
           <div className="ab-form-grid">
             <div className="ab-field">
-              <label htmlFor={srcId}>来源项目</label>
+              <label htmlFor={srcId}>{t.create.sourceProjectLabel}</label>
               <select
                 id={srcId}
                 className="ab-select"
@@ -169,7 +171,7 @@ export function CreateTicketDialog({
               </select>
             </div>
             <div className="ab-field">
-              <label htmlFor={dstId}>目标项目</label>
+              <label htmlFor={dstId}>{t.create.targetProjectLabel}</label>
               <select
                 id={dstId}
                 className="ab-select"
@@ -184,17 +186,17 @@ export function CreateTicketDialog({
               </select>
             </div>
             <div className="ab-field">
-              <label htmlFor={kindId}>类型</label>
+              <label htmlFor={kindId}>{t.create.kindLabel}</label>
               <select id={kindId} className="ab-select" value={kind} onChange={(e) => setKind(e.target.value as TicketKind)}>
                 {TICKET_KINDS.map((k) => (
                   <option key={k} value={k}>
-                    {KIND_LABELS[k]}
+                    {t.kinds[k]}
                   </option>
                 ))}
               </select>
             </div>
             <div className="ab-field">
-              <label htmlFor={sevId}>优先级</label>
+              <label htmlFor={sevId}>{t.create.severityLabel}</label>
               <select
                 id={sevId}
                 className="ab-select"
@@ -209,7 +211,7 @@ export function CreateTicketDialog({
               </select>
             </div>
             <div className="ab-field">
-              <label htmlFor={labelsId}>标签（可选，逗号分隔）</label>
+              <label htmlFor={labelsId}>{t.create.labelsLabel}</label>
               <input
                 id={labelsId}
                 type="text"
@@ -217,11 +219,11 @@ export function CreateTicketDialog({
                 maxLength={200}
                 value={labelsInput}
                 onChange={(e) => setLabelsInput(e.target.value)}
-                placeholder="如 backend, auth"
+                placeholder={t.create.labelsPlaceholder}
               />
             </div>
             <div className="ab-field">
-              <label htmlFor={dependsId}>前置工单（可选，逗号分隔，如 T-1001）</label>
+              <label htmlFor={dependsId}>{t.create.dependsOnLabel}</label>
               <input
                 id={dependsId}
                 type="text"
@@ -229,13 +231,13 @@ export function CreateTicketDialog({
                 maxLength={200}
                 value={dependsOnInput}
                 onChange={(e) => setDependsOnInput(e.target.value)}
-                placeholder="如 T-1001, T-1002"
+                placeholder={t.create.dependsOnPlaceholder}
               />
             </div>
           </div>
 
           <div className="ab-field">
-            <label htmlFor={subjectId}>标题</label>
+            <label htmlFor={subjectId}>{t.create.subjectLabel}</label>
             <input
               id={subjectId}
               type="text"
@@ -245,12 +247,12 @@ export function CreateTicketDialog({
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="简要概括问题或需求"
+              placeholder={t.create.subjectPlaceholder}
             />
           </div>
 
           <div className="ab-field">
-            <label htmlFor={descId}>详细描述</label>
+            <label htmlFor={descId}>{t.create.descriptionLabel}</label>
             <textarea
               id={descId}
               className="ab-textarea"
@@ -258,12 +260,12 @@ export function CreateTicketDialog({
               required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="补充现象、期望结果与已脱敏上下文"
+              placeholder={t.create.descriptionPlaceholder}
             />
           </div>
 
           <div className="ab-field">
-            <label htmlFor={dedupId}>去重键（可选）</label>
+            <label htmlFor={dedupId}>{t.create.dedupKeyLabel}</label>
             <input
               id={dedupId}
               type="text"
@@ -271,17 +273,17 @@ export function CreateTicketDialog({
               maxLength={160}
               value={dedupKey}
               onChange={(e) => setDedupKey(e.target.value)}
-              placeholder="同类反馈填写相同键会自动合并"
+              placeholder={t.create.dedupKeyPlaceholder}
             />
           </div>
         </div>
 
         <div className="ab-dialog-footer">
           <button type="button" className="ab-btn" onClick={() => dialogRef.current?.close()}>
-            取消
+            {t.create.cancelBtn}
           </button>
           <button type="submit" className="ab-btn ab-btn-primary" disabled={submitting}>
-            {submitting ? '提交中…' : '创建工单'}
+            {submitting ? t.create.submittingBtn : t.create.submitBtn}
           </button>
         </div>
       </form>

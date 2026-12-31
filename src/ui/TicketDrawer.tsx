@@ -5,15 +5,8 @@ import {
   type TicketDetail,
   type TicketStatus,
 } from '../shared/types.js';
-import {
-  COMMENT_TYPE_LABELS,
-  formatDateTime,
-  KIND_LABELS,
-  projectLabel,
-  severityClass,
-  STATUS_LABELS,
-  statusBadgeClass,
-} from './labels.js';
+import { formatDateTime, type Locale, type UiMessages } from './i18n.js';
+import { projectLabel, severityClass, statusBadgeClass } from './labels.js';
 
 interface TicketDrawerProps {
   open: boolean;
@@ -21,6 +14,8 @@ interface TicketDrawerProps {
   detail: TicketDetail | null;
   projects: Project[];
   error: string | null;
+  locale: Locale;
+  messages: UiMessages;
   onClose: () => void;
   onPostComment: (ticketId: string, body: string, notifyRequester: boolean) => Promise<void>;
   onDecision: (ticketId: string, decision: 'approve' | 'reject', note: string) => Promise<void>;
@@ -34,6 +29,8 @@ export function TicketDrawer({
   detail,
   projects,
   error,
+  locale,
+  messages: t,
   onClose,
   onPostComment,
   onDecision,
@@ -87,7 +84,7 @@ export function TicketDrawer({
       await onPostComment(detail.ticket.id, replyText.trim(), notifyRequester);
       setReplyText('');
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '发送失败');
+      setLocalError(err instanceof Error ? err.message : t.drawer.sendFailed);
     } finally {
       setSubmitting(false);
     }
@@ -104,7 +101,7 @@ export function TicketDrawer({
             await onPostComment(detail.ticket.id, replyText.trim(), notifyRequester);
             setReplyText('');
           } catch (err) {
-            setLocalError(err instanceof Error ? err.message : '发送失败');
+            setLocalError(err instanceof Error ? err.message : t.drawer.sendFailed);
           } finally {
             setSubmitting(false);
           }
@@ -121,7 +118,7 @@ export function TicketDrawer({
       await onDecision(detail.ticket.id, decision, decisionNote.trim());
       setDecisionNote('');
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '审批操作失败');
+      setLocalError(err instanceof Error ? err.message : t.drawer.decisionFailed);
     } finally {
       setSubmitting(false);
     }
@@ -134,7 +131,7 @@ export function TicketDrawer({
     try {
       await onUpdateStatus(detail.ticket.id, next);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '状态更新失败');
+      setLocalError(err instanceof Error ? err.message : t.drawer.statusUpdateFailed);
     } finally {
       setSubmitting(false);
     }
@@ -160,30 +157,30 @@ export function TicketDrawer({
       <div className="ab-dialog-header">
         <div>
           <h1 id={titleId} className="ab-dialog-title">
-            {ticket ? `${ticket.id} · ${ticket.title}` : '工单详情'}
+            {ticket ? `${ticket.id} · ${ticket.title}` : t.drawer.defaultTitle}
           </h1>
           {ticket && (
             <div className="ab-card-top">
               <span className={severityClass(ticket.severity)}>{ticket.severity}</span>
-              <span className={statusBadgeClass(ticket.status)}>{STATUS_LABELS[ticket.status]}</span>
-              {ticket.is_blocked && <span className="ab-badge ab-badge-warn">已阻塞</span>}
-              <span className="ab-badge ab-badge-p3">{KIND_LABELS[ticket.kind]}</span>
+              <span className={statusBadgeClass(ticket.status)}>{t.statuses[ticket.status]}</span>
+              {ticket.is_blocked && <span className="ab-badge ab-badge-warn">{t.blockedBadge}</span>}
+              <span className="ab-badge ab-badge-p3">{t.kinds[ticket.kind]}</span>
               <span className="ab-route-pill">
                 {projectLabel(ticket.source_project, projects)} → {projectLabel(ticket.target_project, projects)}
               </span>
               {ticket.report_count > 1 && (
-                <span className="ab-badge ab-badge-warn">+{ticket.report_count} 次反馈</span>
+                <span className="ab-badge ab-badge-warn">{t.reportCountBadge(ticket.report_count)}</span>
               )}
             </div>
           )}
         </div>
         <button type="button" className="ab-btn ab-btn-sm" onClick={() => dialogRef.current?.close()}>
-          关闭
+          {t.drawer.closeBtn}
         </button>
       </div>
 
       <div className="ab-dialog-body">
-        {loading && !detail && <p>加载中…</p>}
+        {loading && !detail && <p>{t.drawer.loading}</p>}
         {(error || localError) && (
           <p className="ab-status-msg" role="alert">
             {localError || error}
@@ -193,18 +190,18 @@ export function TicketDrawer({
         {ticket && detail && (
           <>
             {ticket.status === 'waiting_human' && (
-              <section className="ab-banner ab-banner-danger" aria-label="等待人工审批">
+              <section className="ab-banner ab-banner-danger" aria-label={t.drawer.approvalAriaLabel}>
                 <div className="ab-field ab-banner-grow">
-                  <strong>需要你的批准才能继续</strong>
-                  <span>{ticket.approval_reason || '涉及需审批操作，已暂停自动执行。'}</span>
+                  <strong>{t.drawer.approvalHeading}</strong>
+                  <span>{ticket.approval_reason || t.drawer.approvalDefaultReason}</span>
                   <label htmlFor={noteId} className="visually-hidden">
-                    审批备注
+                    {t.drawer.approvalNoteLabel}
                   </label>
                   <input
                     id={noteId}
                     type="text"
                     className="ab-input"
-                    placeholder="可选备注…"
+                    placeholder={t.drawer.approvalNotePlaceholder}
                     value={decisionNote}
                     onChange={(e) => setDecisionNote(e.target.value)}
                   />
@@ -216,7 +213,7 @@ export function TicketDrawer({
                     disabled={submitting}
                     onClick={() => void handleDecision('approve')}
                   >
-                    批准继续
+                    {t.drawer.approveBtn}
                   </button>
                   <button
                     type="button"
@@ -224,24 +221,24 @@ export function TicketDrawer({
                     disabled={submitting}
                     onClick={() => void handleDecision('reject')}
                   >
-                    驳回
+                    {t.drawer.rejectBtn}
                   </button>
                 </div>
               </section>
             )}
 
             <section>
-              <h2 className="ab-section-title">问题描述</h2>
+              <h2 className="ab-section-title">{t.drawer.descriptionHeading}</h2>
               <pre className="ab-pre-text">{ticket.description}</pre>
             </section>
 
             {hasPlanning && (
               <section>
-                <h2 className="ab-section-title">任务规划与依赖</h2>
+                <h2 className="ab-section-title">{t.drawer.planningHeading}</h2>
                 <dl className="ab-plan-grid">
                   {(ticket.depends_on?.length ?? 0) > 0 && (
                     <>
-                      <dt>前置依赖</dt>
+                      <dt>{t.drawer.dependsOnLabel}</dt>
                       <dd>
                         {ticket.depends_on.map((dep) => (
                           <span key={dep} className="ab-label-pill ab-mono">
@@ -253,7 +250,7 @@ export function TicketDrawer({
                   )}
                   {(ticket.blocked_by?.length ?? 0) > 0 && (
                     <>
-                      <dt>当前阻塞项</dt>
+                      <dt>{t.drawer.blockedByLabel}</dt>
                       <dd>
                         {ticket.blocked_by.map((dep) => (
                           <span key={dep} className="ab-badge ab-badge-danger ab-mono">
@@ -265,7 +262,7 @@ export function TicketDrawer({
                   )}
                   {ticket.parent_id && (
                     <>
-                      <dt>父任务</dt>
+                      <dt>{t.drawer.parentLabel}</dt>
                       <dd>
                         <span className="ab-label-pill ab-mono">{ticket.parent_id}</span>
                       </dd>
@@ -273,7 +270,7 @@ export function TicketDrawer({
                   )}
                   {ticket.milestone && (
                     <>
-                      <dt>里程碑</dt>
+                      <dt>{t.drawer.milestoneLabel}</dt>
                       <dd>
                         <span>{ticket.milestone}</span>
                       </dd>
@@ -281,7 +278,7 @@ export function TicketDrawer({
                   )}
                   {(ticket.labels?.length ?? 0) > 0 && (
                     <>
-                      <dt>标签</dt>
+                      <dt>{t.drawer.labelsLabel}</dt>
                       <dd>
                         {ticket.labels.map((label) => (
                           <span key={label} className="ab-label-pill">
@@ -297,17 +294,19 @@ export function TicketDrawer({
 
             {ticket.resolution_summary && (
               <section>
-                <h2 className="ab-section-title">修复结论与验证</h2>
+                <h2 className="ab-section-title">{t.drawer.resolutionHeading}</h2>
                 <pre className="ab-pre-text">
                   {ticket.resolution_summary}
-                  {ticket.verification_evidence ? `\n\n验证依据：\n${ticket.verification_evidence}` : ''}
+                  {ticket.verification_evidence
+                    ? `\n\n${t.drawer.verificationEvidenceLabel}\n${ticket.verification_evidence}`
+                    : ''}
                 </pre>
               </section>
             )}
 
             <section className="ab-row-actions">
               <label htmlFor={statusId} className="ab-inline-label">
-                状态
+                {t.drawer.statusLabel}
               </label>
               <select
                 id={statusId}
@@ -318,30 +317,30 @@ export function TicketDrawer({
               >
                 {TICKET_STATUSES.map((s) => (
                   <option key={s} value={s}>
-                    {STATUS_LABELS[s]}
+                    {t.statuses[s]}
                   </option>
                 ))}
               </select>
             </section>
 
             <section>
-              <h2 className="ab-section-title">协作记录（{detail.comments.length}）</h2>
+              <h2 className="ab-section-title">{t.drawer.threadHeading(detail.comments.length)}</h2>
               <div className="ab-timeline">
-                {detail.comments.length === 0 && <p className="ab-col-empty">暂无对话记录</p>}
+                {detail.comments.length === 0 && <p className="ab-col-empty">{t.drawer.noComments}</p>}
                 {detail.comments.map((c) => {
                   const isHuman = c.author_type === 'human';
                   const authorName = isHuman
-                    ? '你'
+                    ? t.drawer.authorYou
                     : c.author_project
                       ? projectLabel(c.author_project, projects)
-                      : '系统';
+                      : t.drawer.authorSystem;
                   return (
                     <article key={c.id} className={isHuman ? 'ab-msg ab-msg-human' : 'ab-msg'}>
                       <header className="ab-msg-header">
                         <span>
-                          <strong>{authorName}</strong> · {COMMENT_TYPE_LABELS[c.comment_type]}
+                          <strong>{authorName}</strong> · {t.commentTypes[c.comment_type]}
                         </span>
-                        <time dateTime={c.created_at}>{formatDateTime(c.created_at)}</time>
+                        <time dateTime={c.created_at}>{formatDateTime(c.created_at, locale)}</time>
                       </header>
                       <p className="ab-msg-body">{c.body}</p>
                     </article>
@@ -351,11 +350,11 @@ export function TicketDrawer({
             </section>
 
             <form onSubmit={(e) => void handleReplySubmit(e)} className="ab-field">
-              <label htmlFor={replyId}>下达指示或补充信息</label>
+              <label htmlFor={replyId}>{t.drawer.replyLabel}</label>
               <textarea
                 id={replyId}
                 className="ab-textarea"
-                placeholder="输入给处理方项目的指示（Ctrl+Enter 发送）…"
+                placeholder={t.drawer.replyPlaceholder}
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -369,42 +368,40 @@ export function TicketDrawer({
                     checked={notifyRequester}
                     onChange={(e) => setNotifyRequester(e.target.checked)}
                   />
-                  同时通知提交方项目
+                  {t.drawer.notifyRequester}
                 </label>
                 <button
                   type="submit"
                   className="ab-btn ab-btn-primary"
                   disabled={submitting || !replyText.trim()}
                 >
-                  发送指示
+                  {t.drawer.sendDirectiveBtn}
                 </button>
               </div>
             </form>
 
             <details className="ab-details">
-              <summary>诊断与投递记录</summary>
+              <summary>{t.drawer.diagnosticsSummary}</summary>
               <div className="ab-details-content">
-                <div>
-                  自动往返轮次：{ticket.hop_count} / {ticket.max_hops}
-                </div>
+                <div>{t.drawer.hopCountLabel(ticket.hop_count, ticket.max_hops)}</div>
                 {ticket.dedup_key && (
                   <div>
-                    去重键：<span className="ab-mono">{ticket.dedup_key}</span>
+                    {t.drawer.dedupKeyLabel} <span className="ab-mono">{ticket.dedup_key}</span>
                   </div>
                 )}
                 {ticket.external_ref && (
                   <div>
-                    关联引用：<span className="ab-mono">{ticket.external_ref}</span>
+                    {t.drawer.externalRefLabel} <span className="ab-mono">{ticket.external_ref}</span>
                   </div>
                 )}
                 <div>
-                  关注者（{detail.watchers.length}）：
+                  {t.drawer.watchersLabel(detail.watchers.length)}
                   {detail.watchers.length === 0
-                    ? ' 无'
+                    ? t.drawer.none
                     : detail.watchers
                         .map(
                           (w) =>
-                            ` ${w.role}:${w.project_slug}[${w.mode}${w.notify_on_progress ? ',含进度' : ''}]`,
+                            ` ${w.role}:${w.project_slug}[${w.mode}${w.notify_on_progress ? t.drawer.progressOptInSuffix : ''}]`,
                         )
                         .join(',')}
                 </div>
@@ -412,17 +409,17 @@ export function TicketDrawer({
                   <table className="ab-diag-table">
                     <thead>
                       <tr>
-                        <th>ID</th>
-                        <th>目标</th>
-                        <th>通道</th>
-                        <th>状态</th>
-                        <th>操作</th>
+                        <th>{t.drawer.colId}</th>
+                        <th>{t.drawer.colTarget}</th>
+                        <th>{t.drawer.colChannel}</th>
+                        <th>{t.drawer.colStatus}</th>
+                        <th>{t.drawer.colAction}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {detail.deliveries.length === 0 && (
                         <tr>
-                          <td colSpan={5}>暂无投递记录</td>
+                          <td colSpan={5}>{t.drawer.noDeliveries}</td>
                         </tr>
                       )}
                       {detail.deliveries.map((d) => (
@@ -434,7 +431,7 @@ export function TicketDrawer({
                           <td className="ab-mono">{d.channel}</td>
                           <td>
                             <span className={d.is_overdue || d.status === 'failed' ? 'ab-badge ab-badge-danger' : 'ab-badge ab-badge-p3'}>
-                              {d.is_overdue ? '逾期' : d.status}
+                              {d.is_overdue ? t.drawer.overdueBadge : d.status}
                             </span>
                             {d.last_error ? ` · ${d.last_error}` : ''}
                           </td>
@@ -445,7 +442,7 @@ export function TicketDrawer({
                                 className="ab-btn ab-btn-sm"
                                 onClick={() => void onRetryDelivery(d.id)}
                               >
-                                重新投递
+                                {t.drawer.retryDeliveryBtn}
                               </button>
                             )}
                           </td>

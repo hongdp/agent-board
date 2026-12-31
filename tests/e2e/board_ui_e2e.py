@@ -77,7 +77,7 @@ HOST_HTML = """<!doctype html>
 <style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;display:block;}</style>
 </head>
 <body>
-<iframe id="app" src="/app"></iframe>
+<iframe id="app" src="/app?lang=en"></iframe>
 <script>
 const iframe = document.getElementById('app');
 let currentTheme = 'light';
@@ -154,7 +154,7 @@ class HarnessHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(HOST_HTML.encode("utf-8"))
-        elif self.path == "/app":
+        elif self.path == "/app" or self.path.startswith("/app?"):
             html = UI_HTML_PATH.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -220,47 +220,47 @@ def main():
             page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
             frame = page.frame_locator("#app")
 
-            # 1. Empty state visible
-            frame.get_by_text("当前筛选条件下暂无工单").wait_for(timeout=10000)
+            # 1. Empty state visible (English default)
+            frame.get_by_text("No tickets match the current filters").wait_for(timeout=10000)
 
             # 2. Create a P1 ticket via native <dialog> with labels
-            frame.get_by_role("button", name="+ 新建工单").first.click()
+            frame.get_by_role("button", name="+ New").first.click()
             dlg = frame.locator("dialog[open]")
             dlg.wait_for(timeout=5000)
-            dlg.get_by_label("来源项目").select_option("support-bot")
-            dlg.get_by_label("目标项目").select_option("backend-api")
-            dlg.get_by_label("优先级").select_option("P1")
-            dlg.get_by_label("标题").fill("登录令牌刷新偶发失败")
-            dlg.get_by_label("详细描述").fill("高并发请求下刷新接口偶发返回 401，需增加原子锁。")
-            dlg.get_by_label(re.compile(r"标签")).fill("auth, api")
-            dlg.get_by_role("button", name="创建工单").click()
+            dlg.get_by_label("From project").select_option("support-bot")
+            dlg.get_by_label("To project").select_option("backend-api")
+            dlg.get_by_label("Severity").select_option("P1")
+            dlg.get_by_label("Title").fill("API gateway intermittent 502 timeout")
+            dlg.get_by_label("Description").fill("Burst traffic occasionally triggers HTTP 502 before upstream keep-alive resets.")
+            dlg.get_by_label(re.compile(r"Labels")).fill("gateway, reliability")
+            dlg.get_by_role("button", name="Create ticket").click()
 
-            frame.get_by_text("登录令牌刷新偶发失败").wait_for(timeout=10000)
+            frame.get_by_text("API gateway intermittent 502 timeout").wait_for(timeout=10000)
             all_tickets = daemon_call("GET", "/api/tickets")["tickets"]
-            p1_ticket = next(t for t in all_tickets if t["title"] == "登录令牌刷新偶发失败")
+            p1_ticket = next(t for t in all_tickets if t["title"] == "API gateway intermittent 502 timeout")
             assert p1_ticket["severity"] == "P1"
-            assert sorted(p1_ticket["labels"]) == ["api", "auth"]
+            assert sorted(p1_ticket["labels"]) == ["gateway", "reliability"]
 
-            # 3. Seed dependent P2 ticket (depends_on P1), verify 已阻塞 badge + 可认领 hides it
+            # 3. Seed dependent P2 ticket (depends_on P1), verify Blocked badge + Ready hides it
             dep_created = daemon_call("POST", "/api/tickets", {
                 "source_project": "backend-api",
                 "target_project": "web-client",
                 "kind": "feature",
                 "severity": "P2",
-                "title": "更新前端会话重试提示",
-                "description": "等待后端令牌刷新接口修复后，补充重试倒计时提示。",
+                "title": "Improve frontend retry banner",
+                "description": "Add a graceful retry countdown banner after the gateway timeout fix ships.",
                 "labels": ["ui", "v0.1"],
                 "depends_on": [p1_ticket["id"]],
             })
             dep_id = dep_created["ticket"]["id"]
-            frame.get_by_text("更新前端会话重试提示").wait_for(timeout=10000)
+            frame.get_by_text("Improve frontend retry banner").wait_for(timeout=10000)
             dep_card = frame.locator("button.ab-card", has_text=dep_id)
-            dep_card.get_by_text("已阻塞").wait_for(timeout=5000)
+            dep_card.get_by_text("Blocked").wait_for(timeout=5000)
 
-            frame.get_by_role("button", name="可认领").click()
-            frame.get_by_text("登录令牌刷新偶发失败").wait_for(timeout=5000)
-            assert dep_card.count() == 0, "Blocked ticket should be hidden under 可认领 filter"
-            frame.get_by_role("button", name="全部").click()
+            frame.get_by_role("button", name="Ready").click()
+            frame.get_by_text("API gateway intermittent 502 timeout").wait_for(timeout=5000)
+            assert dep_card.count() == 0, "Blocked ticket should be hidden under Ready filter"
+            frame.get_by_role("button", name="All").click()
             dep_card.wait_for(timeout=5000)
 
             # 4. Seed clean in_progress + resolved tickets and a P0 waiting_human ticket
@@ -269,8 +269,8 @@ def main():
                 "target_project": "backend-api",
                 "kind": "bug",
                 "severity": "P1",
-                "title": "Webhook 重试队列积压",
-                "description": "批量通知场景下重试间隔未做退避，正在调整指数退避策略。",
+                "title": "Webhook retry queue backlog",
+                "description": "Applying exponential backoff with jitter to prevent retry storms during spikes.",
                 "labels": ["queue"],
             })["ticket"]
             daemon_call("POST", f"/api/tickets/{prog_ticket['id']}/status", {
@@ -283,13 +283,13 @@ def main():
                 "target_project": "backend-api",
                 "kind": "feature",
                 "severity": "P2",
-                "title": "导出任务增加分页游标",
-                "description": "支持按 cursor 稳定翻页，避免深分页超时。",
+                "title": "Cursor pagination for exports",
+                "description": "Replace offset pagination with stable keyset cursors for large export jobs.",
                 "labels": ["export"],
             })["ticket"]
             daemon_call("POST", f"/api/tickets/{done_ticket['id']}/resolve", {
-                "resolution_summary": "已上线 cursor 分页参数并保持向后兼容。",
-                "verification_evidence": "集成测试通过，10 万行导出稳定完成。",
+                "resolution_summary": "Shipped backwards-compatible cursor parameter on GET /v1/exports.",
+                "verification_evidence": "Integration suite passed across 100k synthetic rows (exit 0).",
                 "author_project": "backend-api",
             })
 
@@ -298,62 +298,82 @@ def main():
                 "target_project": "backend-api",
                 "kind": "ops",
                 "severity": "P0",
-                "title": "生产环境调整限流阈值",
-                "description": "峰值流量触发误限流，申请将全局 QPS 上限由 1200 调整为 2000，并保留 5 分钟灰度观察。",
+                "title": "Emergency production rate-limit adjustment",
+                "description": "Traffic spike triggered false positives. Requesting temporary QPS ceiling change from 1200 to 2000 with a 5-minute canary window.",
                 "labels": ["ops", "prod"],
             })
             wh_id = wh_created["ticket"]["id"]
             daemon_call("POST", f"/api/tickets/{wh_id}/status", {
                 "status": "waiting_human",
-                "reason": "涉及生产配置变更，需人工批准后执行",
+                "reason": "Production config change requires explicit approval",
                 "author_project": "backend-api",
             })
 
-            frame.get_by_text("生产环境调整限流阈值").wait_for(timeout=10000)
-            frame.get_by_text("有 1 张工单等待你的审批。").wait_for(timeout=5000)
+            frame.get_by_text("Emergency production rate-limit adjustment").wait_for(timeout=10000)
+            frame.get_by_text("1 ticket is waiting for your approval.").wait_for(timeout=5000)
             page.screenshot(path=str(SHOT_DIR / "board-light.png"))
 
             # 5. Open P0 approval <dialog>, capture screenshot, approve & post directive
             frame.get_by_role("button", name=wh_id).first.click()
             detail_dlg = frame.locator("dialog[open]")
             detail_dlg.wait_for(timeout=5000)
-            detail_dlg.get_by_text("需要你的批准才能继续").wait_for(timeout=5000)
+            detail_dlg.get_by_text("Approval required to continue").wait_for(timeout=5000)
             box = detail_dlg.bounding_box()
             assert box and box["width"] > 300 and box["height"] > 200, f"Bad dialog box: {box}"
             page.screenshot(path=str(SHOT_DIR / "ticket-approval.png"))
 
-            detail_dlg.get_by_role("button", name="批准继续").click()
-            detail_dlg.get_by_text("已批准继续执行。").wait_for(timeout=10000)
-            detail_dlg.get_by_label("下达指示或补充信息").fill("切换后请验证健康检查并返回实测延迟。")
-            detail_dlg.get_by_role("button", name="发送指示").click()
-            detail_dlg.locator("p.ab-msg-body", has_text="切换后请验证健康检查并返回实测延迟。").wait_for(timeout=10000)
+            detail_dlg.get_by_role("button", name="Approve").click()
+            detail_dlg.get_by_text("Approved to continue.").wait_for(timeout=10000)
+            detail_dlg.get_by_label("Directive or note").fill("Please verify health checks and report measured p95 latency.")
+            detail_dlg.get_by_role("button", name="Send").click()
+            detail_dlg.locator("p.ab-msg-body", has_text="Please verify health checks and report measured p95 latency.").wait_for(timeout=10000)
 
             detail_db = daemon_call("GET", f"/api/tickets/{wh_id}")
             assert detail_db["ticket"]["status"] == "in_progress", f"Expected in_progress, got {detail_db['ticket']['status']}"
-            assert any(c["author_type"] == "human" and "健康检查" in c["body"] for c in detail_db["comments"])
+            assert any(c["author_type"] == "human" and "p95 latency" in c["body"] for c in detail_db["comments"])
 
-            detail_dlg.get_by_role("button", name="关闭").click()
+            detail_dlg.get_by_role("button", name="Close").click()
 
             # 6. Dark theme screenshot (1280x800) + verify diagnostics drawer toggle
             page.evaluate("() => window.__setTheme('dark')")
             time.sleep(0.25)
             page.screenshot(path=str(SHOT_DIR / "board-dark.png"))
 
-            frame.get_by_role("button", name="高级与诊断").click()
-            frame.get_by_text("项目派发策略").wait_for(timeout=5000)
-            frame.get_by_role("button", name="高级与诊断").click()
+            frame.get_by_role("button", name="Diagnostics").click()
+            frame.get_by_text("Project dispatch policies").wait_for(timeout=5000)
+            frame.get_by_role("button", name="Diagnostics").click()
 
-            # 7. Medium viewport 760x900
+            # 7. Live language switching: en -> zh-CN (capture board-light-zh.png) -> ja -> en
+            page.evaluate("() => window.__setTheme('light')")
+            time.sleep(0.2)
+            lang_select = frame.locator("select.ab-lang-select")
+            lang_select.select_option("zh-CN")
+            frame.get_by_role("heading", name="跨项目协作看板").wait_for(timeout=5000)
+            frame.get_by_text("已阻塞").first.wait_for(timeout=5000)
+            page.screenshot(path=str(SHOT_DIR / "board-light-zh.png"))
+
+            lang_select.select_option("ja")
+            frame.get_by_role("button", name="取得可能").wait_for(timeout=5000)
+            frame.get_by_text("ブロック中").first.wait_for(timeout=5000)
+
+            # 8. Medium viewport 760x900
+            lang_select.select_option("en")
+            frame.get_by_role("button", name="Ready").wait_for(timeout=5000)
             page.set_viewport_size({"width": 760, "height": 900})
             time.sleep(0.2)
             assert frame.locator("header.ab-header").is_visible()
 
-            # 8. Narrow aux_pane viewport 380x780 + compact header check
-            page.evaluate("() => window.__setTheme('light')")
+            # 9. Narrow aux_pane viewport 380x780 + compact header check in BOTH en and zh-CN
             page.set_viewport_size({"width": 380, "height": 780})
             time.sleep(0.2)
-            header_box = frame.locator("header.ab-header").bounding_box()
-            assert header_box and header_box["height"] <= 115, f"Header too tall on 380px: {header_box}"
+            header_en = frame.locator("header.ab-header").bounding_box()
+            assert header_en and header_en["height"] <= 115, f"Header too tall on 380px (en): {header_en}"
+
+            lang_select.select_option("zh-CN")
+            frame.get_by_role("heading", name="跨项目协作看板").wait_for(timeout=5000)
+            time.sleep(0.15)
+            header_zh = frame.locator("header.ab-header").bounding_box()
+            assert header_zh and header_zh["height"] <= 115, f"Header too tall on 380px (zh-CN): {header_zh}"
 
             browser.close()
     finally:
@@ -361,7 +381,7 @@ def main():
 
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
-    print("E2E_OK header_380_h=", round(header_box["height"], 1))
+    print(f"E2E_OK header_380_en={round(header_en['height'], 1)} header_380_zh={round(header_zh['height'], 1)}")
 
 
 if __name__ == "__main__":

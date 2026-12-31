@@ -11,8 +11,8 @@
     "url": "https://github.com/hongdp/agent-board.git"
   },
   "suggestedPrompts": [
-    "打开 Agent Board 跨项目协作看板查看当前可认领与待审批工单",
-    "使用 board_claim_next 认领当前项目中最高优先级且无依赖阻塞的工单",
-    "向 backend-api 提交一个已脱敏的跨项目问题工单"
+    "Open Agent Board to inspect ready tickets and pending human approvals",
+    "Use board_claim_next to claim the highest-priority unblocked ticket in this project",
+    "File a redacted cross-project bug ticket to backend-api"
   ]
 }

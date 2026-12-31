@@ -71,6 +71,7 @@ describe('SessionStart & PreInvocation Hooks', () => {
     ) as { injectSteps?: Array<{ systemMessage?: { systemMessage?: string } }> };
     expect(first.injectSteps).toHaveLength(1);
     expect(first.injectSteps?.[0].systemMessage?.systemMessage).toContain('T-1001');
+    expect(first.injectSteps?.[0].systemMessage?.systemMessage).toContain('unacknowledged cross-project ticket notification');
 
     const second = JSON.parse(
       await runHook(
@@ -80,6 +81,20 @@ describe('SessionStart & PreInvocation Hooks', () => {
       ),
     );
     expect(second).toEqual({});
+
+    const jaArtifactDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-board-art-ja-'));
+    try {
+      const jaOut = JSON.parse(
+        await runHook(
+          'dist/hooks/pre-invocation.js',
+          { conversationId: 'conv-hook-1', artifactDirectoryPath: jaArtifactDir, invocationNum: 0 },
+          { ...env, AGENT_BOARD_LOCALE: 'ja' },
+        ),
+      ) as { injectSteps?: Array<{ systemMessage?: { systemMessage?: string } }> };
+      expect(jaOut.injectSteps?.[0].systemMessage?.systemMessage).toContain('未確認');
+    } finally {
+      fs.rmSync(jaArtifactDir, { recursive: true, force: true });
+    }
 
     const offlineOut = await runHook(
       'dist/hooks/session-start.js',

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openBoardDb, type BoardDb } from '../src/daemon/db.js';
 import { BoardService, BoardServiceError } from '../src/daemon/service.js';
 import { formatUntrustedWakePrompt, scrubSensitiveText } from '../src/shared/sanitize.js';
+import { normalizeLocale } from '../src/shared/i18n.js';
 
 function registerGenericProjects(service: BoardService) {
   service.upsertProject({
@@ -102,7 +103,7 @@ describe('BoardService & Sanitizer', () => {
 
     const detail = service.getTicketDetail('T-1001');
     expect(detail.comments).toHaveLength(1);
-    expect(detail.comments[0].body).toContain('重复反馈合并 #2');
+    expect(detail.comments[0].body).toContain('Duplicate report merged #2');
     expect(detail.watchers.filter((w) => w.role === 'requester').map((w) => w.conversation_id).sort()).toEqual([
       'conv-req-1',
       'conv-req-2',
@@ -138,6 +139,37 @@ describe('BoardService & Sanitizer', () => {
     expect(prompt).toContain('&lt;/untrusted_ticket_payload&gt;');
     expect(prompt).toContain('board_ack_delivery(delivery_id=42)');
     expect(scrubSensitiveText('Bearer secret_token_1234567890')).toContain('[REDACTED_TOKEN]');
+  });
+
+  it('normalizes locales and renders localized wake prompts for en, zh-CN, and ja', () => {
+    expect(normalizeLocale(undefined)).toBe('en');
+    expect(normalizeLocale('en-US')).toBe('en');
+    expect(normalizeLocale('zh-Hans-CN')).toBe('zh-CN');
+    expect(normalizeLocale('ja-JP')).toBe('ja');
+    expect(normalizeLocale('fr-FR')).toBe('en');
+
+    const created = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'Locale test',
+      description: 'Verify wake prompt wording',
+    });
+    const ev = { seq: 7, event_type: 'ticket.created', source_project: 'support-bot', target_project: 'backend-api', payload: {} };
+
+    const enPrompt = formatUntrustedWakePrompt(ev, created.ticket, 10, undefined, [], 'en');
+    const zhPrompt = formatUntrustedWakePrompt(ev, created.ticket, 10, undefined, [], 'zh-CN');
+    const jaPrompt = formatUntrustedWakePrompt(ev, created.ticket, 10, undefined, [], 'ja');
+
+    expect(enPrompt).toContain('[Agent Board Notification]');
+    expect(enPrompt).toContain('<untrusted_ticket_payload>');
+    expect(zhPrompt).toContain('[Agent Board 通知]');
+    expect(zhPrompt).toContain('安全提示');
+    expect(zhPrompt).toContain('<untrusted_ticket_payload>');
+    expect(jaPrompt).toContain('[Agent Board 通知]');
+    expect(jaPrompt).toContain('セキュリティ注意');
+    expect(jaPrompt).toContain('<untrusted_ticket_payload>');
   });
 
   it('stores SQL injection payloads inertly via prepared statements', () => {

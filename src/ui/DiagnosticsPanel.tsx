@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import type { BoardSnapshot, DispatchMode } from '../shared/types.js';
-import { formatRelativeTime } from './labels.js';
+import { formatRelativeTime, type UiMessages } from './i18n.js';
 
 interface DiagnosticsPanelProps {
   snapshot: BoardSnapshot;
+  messages: UiMessages;
   onUpdatePolicy: (slug: string, dispatchMode: DispatchMode, autoSpawn: boolean) => Promise<void>;
   onRetryDelivery: (deliveryId: number) => Promise<void>;
 }
 
 export function DiagnosticsPanel({
   snapshot,
+  messages: t,
   onUpdatePolicy,
   onRetryDelivery,
 }: DiagnosticsPanelProps) {
@@ -26,18 +28,18 @@ export function DiagnosticsPanel({
   };
 
   return (
-    <section className="ab-details" aria-label="高级与诊断">
+    <section className="ab-details" aria-label={t.diagnostics.ariaLabel}>
       <div className="ab-details-content">
         <div>
-          <strong>项目派发策略</strong>
+          <strong>{t.diagnostics.projectPolicyHeading}</strong>
           <div className="ab-table-scroll">
             <table className="ab-diag-table">
               <thead>
                 <tr>
-                  <th>项目</th>
-                  <th>派发模式</th>
-                  <th>无订阅时自动新建会话</th>
-                  <th>最大轮次</th>
+                  <th>{t.diagnostics.colProject}</th>
+                  <th>{t.diagnostics.colDispatchMode}</th>
+                  <th>{t.diagnostics.colAutoSpawn}</th>
+                  <th>{t.diagnostics.colMaxHops}</th>
                 </tr>
               </thead>
               <tbody>
@@ -49,22 +51,22 @@ export function DiagnosticsPanel({
                     <td>
                       <select
                         className="ab-select"
-                        aria-label={`${p.display_name} 派发模式`}
+                        aria-label={t.diagnostics.dispatchModeAria(p.display_name)}
                         value={p.dispatch_mode}
                         disabled={busyKey === p.slug}
                         onChange={(e) =>
                           void handleModeChange(p.slug, e.target.value as DispatchMode, p.auto_spawn_on_missing)
                         }
                       >
-                        <option value="persistent_subscriber">常驻订阅优先</option>
-                        <option value="spawn_per_ticket">按单新建会话</option>
-                        <option value="pull_only">仅拉取等待</option>
+                        <option value="persistent_subscriber">{t.diagnostics.dispatchModes.persistent_subscriber}</option>
+                        <option value="spawn_per_ticket">{t.diagnostics.dispatchModes.spawn_per_ticket}</option>
+                        <option value="pull_only">{t.diagnostics.dispatchModes.pull_only}</option>
                       </select>
                     </td>
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={`${p.display_name} 无订阅时自动新建会话`}
+                        aria-label={t.diagnostics.autoSpawnAria(p.display_name)}
                         checked={p.auto_spawn_on_missing}
                         disabled={busyKey === p.slug}
                         onChange={(e) => void handleModeChange(p.slug, p.dispatch_mode, e.target.checked)}
@@ -79,21 +81,21 @@ export function DiagnosticsPanel({
         </div>
 
         <div>
-          <strong>活跃订阅（{snapshot.stats.active_subscription_count}）</strong>
+          <strong>{t.diagnostics.activeSubsHeading(snapshot.stats.active_subscription_count)}</strong>
           <div className="ab-table-scroll">
             <table className="ab-diag-table">
               <thead>
                 <tr>
-                  <th>项目</th>
-                  <th>模式</th>
-                  <th>备注</th>
-                  <th>更新</th>
+                  <th>{t.diagnostics.colProject}</th>
+                  <th>{t.diagnostics.colMode}</th>
+                  <th>{t.diagnostics.colNote}</th>
+                  <th>{t.diagnostics.colUpdated}</th>
                 </tr>
               </thead>
               <tbody>
                 {snapshot.subscriptions.filter((s) => s.active).length === 0 && (
                   <tr>
-                    <td colSpan={4}>暂无活跃订阅会话</td>
+                    <td colSpan={4}>{t.diagnostics.noActiveSubs}</td>
                   </tr>
                 )}
                 {snapshot.subscriptions
@@ -101,9 +103,9 @@ export function DiagnosticsPanel({
                   .map((s) => (
                     <tr key={s.id}>
                       <td className="ab-mono">{s.project_slug}</td>
-                      <td>{s.mode === 'push' ? '主动唤醒' : '长轮询'}</td>
+                      <td>{s.mode === 'push' ? t.diagnostics.modePush : t.diagnostics.modePull}</td>
                       <td>{s.label || s.conversation_id.slice(0, 8)}</td>
-                      <td>{formatRelativeTime(s.updated_at)}</td>
+                      <td>{formatRelativeTime(s.updated_at, t)}</td>
                     </tr>
                   ))}
               </tbody>
@@ -113,15 +115,15 @@ export function DiagnosticsPanel({
 
         {overdueOrFailed.length > 0 && (
           <div>
-            <strong>异常/逾期投递（{overdueOrFailed.length}）</strong>
+            <strong>{t.diagnostics.overdueHeading(overdueOrFailed.length)}</strong>
             <div className="ab-table-scroll">
               <table className="ab-diag-table">
                 <thead>
                   <tr>
-                    <th>工单</th>
-                    <th>目标</th>
-                    <th>状态</th>
-                    <th>操作</th>
+                    <th>{t.diagnostics.colTicket}</th>
+                    <th>{t.diagnostics.colTarget}</th>
+                    <th>{t.diagnostics.colStatus}</th>
+                    <th>{t.diagnostics.colAction}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -129,14 +131,14 @@ export function DiagnosticsPanel({
                     <tr key={d.id}>
                       <td className="ab-mono">{d.ticket_id || '-'}</td>
                       <td>{d.target_project}</td>
-                      <td>{d.is_overdue ? '逾期' : d.last_error || d.status}</td>
+                      <td>{d.is_overdue ? t.diagnostics.overdueBadge : d.last_error || d.status}</td>
                       <td>
                         <button
                           type="button"
                           className="ab-btn ab-btn-sm"
                           onClick={() => void onRetryDelivery(d.id)}
                         >
-                          重新投递
+                          {t.diagnostics.retryDeliveryBtn}
                         </button>
                       </td>
                     </tr>

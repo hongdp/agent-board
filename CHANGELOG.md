@@ -49,8 +49,13 @@ Google Antigravity.
   - Fail-open `SessionStart` and `PreInvocation` (`invocationNum === 0`) hooks
     deduplicated by `event_seq`.
   - Native Antigravity MCP App Kanban UI with `waiting_human` approval gate,
-    `可认领` (ready) filter, blocked indicators, task planning/dependency panel,
-    dark/light theme support, and compact responsive layout.
+    `Ready` filter, blocked indicators, task planning/dependency panel,
+    dark/light theme support, compact responsive layout, and extensible i18n
+    (`en` default, `zh-CN`, `ja`) with an in-header language switcher.
+  - Backend/protocol i18n (`src/shared/i18n.ts`) controlled via
+    `AGENT_BOARD_LOCALE` (`en` default, `zh-CN`, `ja`) for wake prompts, hook
+    notices, MCP summaries, and system comments; English MCP tool schemas and
+    plugin docs.
 - **CLI (`agent-board`)**:
   - 18 commands including `wait`, `watch`, `unwatch`, `register-project`,
     `subscribe`, `unsubscribe`, `list`, `ready`, `claim-next`, `claim`,

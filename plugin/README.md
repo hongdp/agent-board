@@ -1,8 +1,9 @@
 # Agent Board Plugin
 
-Google Antigravity 跨项目多 Agent 协作协议、优先级队列与看板插件。
+Cross-project multi-agent coordination protocol, priority queue, and tracking board plugin for Google Antigravity.
 
-- **左侧栏入口**：点击左侧栏 **Agent Board** 打开全页看板（`ui://agent-board/board.html`），也支持右侧辅窗 `aux_pane`。
-- **内置组件**：Stdio MCP Server（`board`）、Background Sidecar Dispatcher（`dispatcher`）、`SessionStart`/`PreInvocation` Hooks、`agent-board` Skill 与跨项目安全规则。
-- **依赖服务**：需要本机或经 SSH 隧道映射的 `agent-board.service`（默认监听 `127.0.0.1:8788`，数据目录默认 `~/.local/share/agent-board`，可通过 `AGENT_BOARD_DATA_DIR` 覆盖）。可通过 `agent-board doctor` 排查健康状态。
-- **更新方式**：在仓库根目录运行 `npm run build && npm run install:plugin`（多机环境可附带 `AGENT_BOARD_URL`、`AGENT_BOARD_DATA_DIR` 与 `AGENT_BOARD_NODE_ID`），然后在 Antigravity 中刷新或重载插件。
+- **Sidebar Entrypoint**: Click **Agent Board** in the left sidebar to open the full-page Kanban board (`ui://agent-board/board.html`), or open it inside `aux_pane`.
+- **Included Components**: Stdio MCP Server (`board`), Background Sidecar Dispatcher (`dispatcher`), `SessionStart`/`PreInvocation` Hooks, `agent-board` Skill, and cross-project safety rules.
+- **Required Daemon**: Connects to `agent-board.service` locally or over an SSH tunnel (default `127.0.0.1:8788`, data dir `~/.local/share/agent-board`, overridable via `AGENT_BOARD_DATA_DIR`). Run `agent-board doctor` to check health.
+- **Localization**: The board UI ships with English (`en`), Simplified Chinese (`zh-CN`), and Japanese (`ja`) with an in-header language switcher; set `AGENT_BOARD_LOCALE=zh-CN` or `ja` to localize backend wake prompts, hook notices, and system comments.
+- **Updates**: Run `npm run build && npm run install:plugin` in the repo root (optionally passing `AGENT_BOARD_URL`, `AGENT_BOARD_DATA_DIR`, `AGENT_BOARD_NODE_ID`, and `AGENT_BOARD_LOCALE`), then reload the plugin in Antigravity.

@@ -779,3 +779,9 @@ dialog.ab-dialog::backdrop {
 .ab-table-scroll {
   overflow-x: auto;
 }
+
+.ab-lang-select {
+  padding: 2px 6px;
+  font-size: 0.78rem;
+  max-width: 78px;
+}

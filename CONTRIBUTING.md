@@ -47,9 +47,11 @@ npm run test:e2e
   - Do not commit personal paths, private LAN IPs, real conversation IDs, or
     secrets. Use synthetic RFC 5737 addresses (e.g. `203.0.113.42`) and generic
     project slugs (`support-bot`, `backend-api`, `web-client`) in tests and docs.
-- **Documentation**: Update `docs/api.md`, `docs/protocol.md`, `README.md`, and
-  `README.zh-CN.md` whenever REST endpoints, MCP tools, CLI flags, or schemas
-  change.
+- **Documentation & i18n**: Update `docs/api.md`, `docs/protocol.md`,
+  `README.md`, and `README.zh-CN.md` whenever REST endpoints, MCP tools, CLI
+  flags, or schemas change. Add new UI/server translations under
+  `src/ui/locales/` and `src/shared/i18n.ts` while keeping `en` as the default
+  locale.
 
 ## Pull Request Process
 

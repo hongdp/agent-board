@@ -9,21 +9,30 @@ import type {
   TicketSeverity,
   TicketStatus,
 } from '../shared/types.js';
+import { normalizeLocale } from '../shared/i18n.js';
 import { CreateTicketDialog } from './CreateTicketDialog.js';
 import { DiagnosticsPanel } from './DiagnosticsPanel.js';
-import { formatRelativeTime, projectLabel, severityClass, STATUS_LABELS, statusBadgeClass } from './labels.js';
+import {
+  detectInitialLocale,
+  formatRelativeTime,
+  getUiMessages,
+  getUrlLocaleOverride,
+  LOCALE_OPTIONS,
+  type Locale,
+} from './i18n.js';
+import { projectLabel, severityClass, statusBadgeClass } from './labels.js';
 import { TicketDrawer } from './TicketDrawer.js';
 
 type StatusFilter = 'all' | 'ready' | 'open' | 'in_progress' | 'need_info' | 'waiting_human' | 'resolved';
 
-const STATUS_FILTERS: Array<{ id: StatusFilter; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'ready', label: '可认领' },
-  { id: 'open', label: '待处理' },
-  { id: 'in_progress', label: '处理中' },
-  { id: 'need_info', label: '待补充' },
-  { id: 'waiting_human', label: '待审批' },
-  { id: 'resolved', label: '已解决' },
+const STATUS_FILTER_IDS: StatusFilter[] = [
+  'all',
+  'ready',
+  'open',
+  'in_progress',
+  'need_info',
+  'waiting_human',
+  'resolved',
 ];
 
 const SEVERITY_ORDER: Record<TicketSeverity, number> = {
@@ -35,12 +44,7 @@ const SEVERITY_ORDER: Record<TicketSeverity, number> = {
 
 type ColumnKey = 'todo' | 'doing' | 'attention' | 'done';
 
-const COLUMNS: Array<{ key: ColumnKey; title: string }> = [
-  { key: 'todo', title: '待处理' },
-  { key: 'doing', title: '处理中' },
-  { key: 'attention', title: '需关注' },
-  { key: 'done', title: '已解决' },
-];
+const COLUMN_KEYS: ColumnKey[] = ['todo', 'doing', 'attention', 'done'];
 
 function ticketColumn(status: TicketStatus): ColumnKey {
   if (status === 'open' || status === 'triaged') return 'todo';
@@ -79,10 +83,17 @@ type ViewPhase = 'loading' | 'offline' | 'ready';
 export function BoardApp() {
   const projectSelectId = useId();
   const searchInputId = useId();
+  const langSelectId = useId();
 
   const appRef = useRef<App | null>(null);
   const pollInFlightRef = useRef(false);
   const filtersRef = useRef({ project: '', search: '' });
+  const manualLocaleRef = useRef(getUrlLocaleOverride() !== null);
+
+  const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
+  const t = useMemo(() => getUiMessages(locale), [locale]);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const [phase, setPhase] = useState<ViewPhase>('loading');
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null);
@@ -102,15 +113,20 @@ export function BoardApp() {
 
   filtersRef.current = { project: projectFilter, search: searchQuery };
 
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = t.appTitle;
+  }, [locale, t.appTitle]);
+
   const callTool = useCallback(async <T,>(name: string, args: Record<string, unknown>): Promise<T> => {
     const app = appRef.current;
     if (!app) {
-      throw new Error('看板尚未连接');
+      throw new Error(tRef.current.notConnected);
     }
     const res = await app.callServerTool({ name, arguments: args });
     if (res.isError) {
       const firstText = res.content?.find((item) => item.type === 'text');
-      throw new Error(firstText && 'text' in firstText ? firstText.text : '操作失败');
+      throw new Error(firstText && 'text' in firstText ? firstText.text : tRef.current.actionFailed);
     }
     return (res.structuredContent ?? {}) as T;
   }, []);
@@ -130,7 +146,7 @@ export function BoardApp() {
       }
     } catch (err) {
       setPhase((prev) => (prev === 'ready' ? prev : 'offline'));
-      setErrorMessage(err instanceof Error ? err.message : '无法连接看板服务');
+      setErrorMessage(err instanceof Error ? err.message : tRef.current.connectionFailed);
     } finally {
       pollInFlightRef.current = false;
     }
@@ -144,7 +160,7 @@ export function BoardApp() {
         const data = await callTool<TicketDetail>('board_app_ticket_detail', { ticket_id: ticketId });
         setTicketDetail(data);
       } catch (err) {
-        setDetailError(err instanceof Error ? err.message : '读取工单详情失败');
+        setDetailError(err instanceof Error ? err.message : tRef.current.loadDetailFailed);
       } finally {
         setDetailLoading(false);
       }
@@ -164,12 +180,17 @@ export function BoardApp() {
       applyDocumentTheme(theme);
     };
 
+    const applyHostLocale = (rawLocale: string | undefined) => {
+      if (!rawLocale || manualLocaleRef.current) return;
+      setLocale(normalizeLocale(rawLocale));
+    };
+
     app.ontoolresult = (result) => {
       if (cancelled) return;
       const sc = result.structuredContent as Partial<BoardSnapshot> & { offline?: boolean; error?: string } | undefined;
       if (sc?.offline) {
         setPhase('offline');
-        setErrorMessage(sc.error || '看板服务未运行');
+        setErrorMessage(sc.error || tRef.current.daemonNotRunning);
         return;
       }
       if (sc && Array.isArray(sc.tickets) && Array.isArray(sc.projects)) {
@@ -182,6 +203,7 @@ export function BoardApp() {
     app.onhostcontextchanged = (ctx) => {
       if (ctx.theme) applyTheme(ctx.theme);
       if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+      applyHostLocale((ctx as { locale?: string }).locale);
     };
 
     void (async () => {
@@ -191,11 +213,12 @@ export function BoardApp() {
         const ctx = app.getHostContext();
         if (ctx?.theme) applyTheme(ctx.theme);
         if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+        applyHostLocale((ctx as { locale?: string } | undefined)?.locale);
         await refreshSnapshot();
       } catch (err) {
         if (!cancelled) {
           setPhase('offline');
-          setErrorMessage(err instanceof Error ? err.message : '初始化失败');
+          setErrorMessage(err instanceof Error ? err.message : tRef.current.initFailed);
         }
       }
     })();
@@ -297,15 +320,15 @@ export function BoardApp() {
 
   const visibleTickets = useMemo(() => {
     const all = snapshot?.tickets ?? [];
-    return all.filter((t) => matchStatusFilter(t, statusFilter));
+    return all.filter((tItem) => matchStatusFilter(tItem, statusFilter));
   }, [snapshot?.tickets, statusFilter]);
 
   const groupedTickets = useMemo(() => {
     const map: Record<ColumnKey, Ticket[]> = { todo: [], doing: [], attention: [], done: [] };
-    for (const t of visibleTickets) {
-      map[ticketColumn(t.status)].push(t);
+    for (const item of visibleTickets) {
+      map[ticketColumn(item.status)].push(item);
     }
-    for (const key of Object.keys(map) as ColumnKey[]) {
+    for (const key of COLUMN_KEYS) {
       map[key].sort(compareTickets);
     }
     return map;
@@ -319,15 +342,33 @@ export function BoardApp() {
     <div className="ab-shell">
       <header className="ab-header">
         <div className="ab-header-row">
-          <h1 className="ab-title">跨项目协作看板</h1>
+          <h1 className="ab-title">{t.appTitle}</h1>
           <div className="ab-header-actions">
+            <label htmlFor={langSelectId} className="visually-hidden">
+              {t.languageLabel}
+            </label>
+            <select
+              id={langSelectId}
+              className="ab-select ab-lang-select"
+              value={locale}
+              onChange={(e) => {
+                manualLocaleRef.current = true;
+                setLocale(normalizeLocale(e.target.value));
+              }}
+            >
+              {LOCALE_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               className="ab-btn ab-btn-sm"
               aria-expanded={diagOpen}
               onClick={() => setDiagOpen((v) => !v)}
             >
-              高级与诊断{overdueCount > 0 ? ` (${overdueCount})` : ''}
+              {t.diagnosticsBtn}{overdueCount > 0 ? ` (${overdueCount})` : ''}
             </button>
             <button
               type="button"
@@ -335,14 +376,14 @@ export function BoardApp() {
               disabled={phase !== 'ready'}
               onClick={() => setCreateOpen(true)}
             >
-              + 新建工单
+              {t.newTicketBtn}
             </button>
           </div>
         </div>
 
-        <search className="ab-filter-bar" aria-label="工单筛选">
+        <search className="ab-filter-bar" aria-label={t.filterAriaLabel}>
           <label htmlFor={projectSelectId} className="visually-hidden">
-            项目筛选
+            {t.projectFilterLabel}
           </label>
           <select
             id={projectSelectId}
@@ -350,7 +391,7 @@ export function BoardApp() {
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
           >
-            <option value="">全部项目</option>
+            <option value="">{t.allProjects}</option>
             {projects.map((p) => (
               <option key={p.slug} value={p.slug}>
                 {p.display_name}
@@ -359,27 +400,27 @@ export function BoardApp() {
           </select>
 
           <label htmlFor={searchInputId} className="visually-hidden">
-            搜索工单
+            {t.searchLabel}
           </label>
           <input
             id={searchInputId}
             type="search"
             className="ab-search-input"
-            placeholder="搜索标题或单号…"
+            placeholder={t.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
 
-          {STATUS_FILTERS.map((f) => (
+          {STATUS_FILTER_IDS.map((filterId) => (
             <button
-              key={f.id}
+              key={filterId}
               type="button"
               className="ab-pill-btn"
-              aria-pressed={statusFilter === f.id}
-              onClick={() => setStatusFilter(f.id)}
+              aria-pressed={statusFilter === filterId}
+              onClick={() => setStatusFilter(filterId)}
             >
-              {f.label}
-              {f.id === 'waiting_human' && waitingHumanCount > 0 ? ` ${waitingHumanCount}` : ''}
+              {t.filters[filterId]}
+              {filterId === 'waiting_human' && waitingHumanCount > 0 ? ` ${waitingHumanCount}` : ''}
             </button>
           ))}
         </search>
@@ -388,15 +429,15 @@ export function BoardApp() {
       <main className="ab-main">
         {phase === 'loading' && (
           <div className="ab-empty-state">
-            <span>正在加载看板数据…</span>
+            <span>{t.loadingBoard}</span>
           </div>
         )}
 
         {phase === 'offline' && (
           <div className="ab-banner ab-banner-danger" role="alert">
-            <span>看板服务暂不可用：{errorMessage || '连接失败'}</span>
+            <span>{t.offlineBanner(errorMessage || t.connectionFailed)}</span>
             <button type="button" className="ab-btn ab-btn-sm" onClick={() => void refreshSnapshot()}>
-              重试
+              {t.retryBtn}
             </button>
           </div>
         )}
@@ -405,13 +446,13 @@ export function BoardApp() {
           <>
             {waitingHumanCount > 0 && (
               <div className="ab-banner ab-banner-warn" role="status">
-                <span>有 {waitingHumanCount} 张工单等待你的审批。</span>
+                <span>{t.approvalBanner(waitingHumanCount)}</span>
                 <button
                   type="button"
                   className="ab-btn ab-btn-sm"
                   onClick={() => setStatusFilter('waiting_human')}
                 >
-                  仅看待审批
+                  {t.viewPendingOnly}
                 </button>
               </div>
             )}
@@ -419,6 +460,7 @@ export function BoardApp() {
             {diagOpen && (
               <DiagnosticsPanel
                 snapshot={snapshot}
+                messages={t}
                 onUpdatePolicy={handleUpdatePolicy}
                 onRetryDelivery={handleRetryDelivery}
               />
@@ -426,59 +468,60 @@ export function BoardApp() {
 
             {visibleTickets.length === 0 ? (
               <div className="ab-empty-state">
-                <strong>当前筛选条件下暂无工单</strong>
+                <strong>{t.emptyStateTitle}</strong>
                 <button type="button" className="ab-btn ab-btn-primary" onClick={() => setCreateOpen(true)}>
-                  + 新建工单
+                  {t.newTicketBtn}
                 </button>
               </div>
             ) : (
               <div className="ab-columns">
-                {COLUMNS.map((col) => {
-                  const items = groupedTickets[col.key];
+                {COLUMN_KEYS.map((colKey) => {
+                  const items = groupedTickets[colKey];
+                  const colTitle = t.columns[colKey];
                   return (
-                    <section key={col.key} className="ab-column" aria-label={col.title}>
+                    <section key={colKey} className="ab-column" aria-label={colTitle}>
                       <header className="ab-col-header">
-                        <span>{col.title}</span>
+                        <span>{colTitle}</span>
                         <span className="ab-col-count">{items.length}</span>
                       </header>
                       <div className="ab-card-list">
                         {items.length === 0 ? (
-                          <div className="ab-col-empty">暂无</div>
+                          <div className="ab-col-empty">{t.columnEmpty}</div>
                         ) : (
-                          items.map((t) => (
+                          items.map((ticket) => (
                             <button
-                              key={t.id}
+                              key={ticket.id}
                               type="button"
                               className="ab-card"
-                              onClick={() => handleSelectTicket(t.id)}
+                              onClick={() => handleSelectTicket(ticket.id)}
                             >
                               <div className="ab-card-top">
-                                <span className="ab-ticket-id">{t.id}</span>
-                                <span className={severityClass(t.severity)}>{t.severity}</span>
-                                <span className={statusBadgeClass(t.status)}>{STATUS_LABELS[t.status]}</span>
-                                {t.is_blocked && <span className="ab-badge ab-badge-warn">已阻塞</span>}
-                                {t.report_count > 1 && (
-                                  <span className="ab-badge ab-badge-warn">+{t.report_count}</span>
+                                <span className="ab-ticket-id">{ticket.id}</span>
+                                <span className={severityClass(ticket.severity)}>{ticket.severity}</span>
+                                <span className={statusBadgeClass(ticket.status)}>{t.statuses[ticket.status]}</span>
+                                {ticket.is_blocked && <span className="ab-badge ab-badge-warn">{t.blockedBadge}</span>}
+                                {ticket.report_count > 1 && (
+                                  <span className="ab-badge ab-badge-warn">+{ticket.report_count}</span>
                                 )}
                               </div>
-                              <div className="ab-card-title">{t.title}</div>
-                              {t.labels?.length > 0 && (
+                              <div className="ab-card-title">{ticket.title}</div>
+                              {ticket.labels?.length > 0 && (
                                 <div className="ab-card-labels">
-                                  {t.labels.slice(0, 2).map((label) => (
+                                  {ticket.labels.slice(0, 2).map((label) => (
                                     <span key={label} className="ab-label-pill">
                                       {label}
                                     </span>
                                   ))}
-                                  {t.labels.length > 2 && (
-                                    <span className="ab-label-pill">+{t.labels.length - 2}</span>
+                                  {ticket.labels.length > 2 && (
+                                    <span className="ab-label-pill">+{ticket.labels.length - 2}</span>
                                   )}
                                 </div>
                               )}
                               <div className="ab-card-meta">
                                 <span className="ab-route-pill">
-                                  {projectLabel(t.source_project, projects)} → {projectLabel(t.target_project, projects)}
+                                  {projectLabel(ticket.source_project, projects)} → {projectLabel(ticket.target_project, projects)}
                                 </span>
-                                <time dateTime={t.updated_at}>{formatRelativeTime(t.updated_at)}</time>
+                                <time dateTime={ticket.updated_at}>{formatRelativeTime(ticket.updated_at, t)}</time>
                               </div>
                             </button>
                           ))
@@ -499,6 +542,8 @@ export function BoardApp() {
         detail={ticketDetail}
         projects={projects}
         error={detailError}
+        locale={locale}
+        messages={t}
         onClose={handleCloseDetail}
         onPostComment={handlePostComment}
         onDecision={handleDecision}
@@ -510,6 +555,7 @@ export function BoardApp() {
         open={createOpen}
         projects={projects}
         defaultTarget={projectFilter || undefined}
+        messages={t}
         onClose={() => setCreateOpen(false)}
         onCreate={handleCreateTicket}
       />

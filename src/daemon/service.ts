@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { BoardDb } from './db.js';
 import { EventBus } from './events.js';
+import { getServerMessages } from '../shared/i18n.js';
 import { scrubJsonValue, scrubSensitiveText } from '../shared/sanitize.js';
 import {
   DEFAULT_PROJECT_POLICY,
@@ -927,7 +928,7 @@ export class BoardService {
               createdByType,
               input.source_project,
               input.source_conversation_id ?? null,
-              `[重复反馈合并 #${match.report_count + 1}] ${safeTitle}\n${safeDescription}`,
+              getServerMessages().dedupMergeComment(match.report_count + 1, safeTitle, safeDescription),
               ts,
             );
           if (input.source_conversation_id) {
@@ -1281,7 +1282,7 @@ export class BoardService {
             `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, body, created_at)
              VALUES (?, 'agent', ?, ?, 'progress', ?, ?)`,
           )
-          .run(ticketId, ticket.target_project, input.conversation_id, `[释放认领] ${safeReason}`, ts);
+          .run(ticketId, ticket.target_project, input.conversation_id, getServerMessages().releaseClaimComment(safeReason), ts);
       }
 
       const updatedTicket = this.getTicketRow(ticketId)!;
@@ -1715,7 +1716,7 @@ export class BoardService {
             input.author_type,
             input.author_project ?? null,
             input.author_conversation_id ?? null,
-            `[状态变更: ${ticket.status} -> ${input.status}] ${safeReason}`,
+            getServerMessages().statusChangeComment(ticket.status, input.status, safeReason),
             ts,
           );
       }
@@ -1800,7 +1801,7 @@ export class BoardService {
           input.author_type,
           input.author_project ?? ticket.target_project,
           input.author_conversation_id ?? null,
-          `修复结论: ${safeSummary}\n\n验证证据: ${safeEvidence}`,
+          getServerMessages().resolutionComment(safeSummary, safeEvidence),
           ts,
         );
 
@@ -1870,11 +1871,14 @@ export class BoardService {
         )
         .run(targetStatus, nextMaxHops, closedAt, ts, ticketId);
 
+      const m = getServerMessages();
       const commentBody = safeNote
-        ? `${input.decision === 'approve' ? '已批准继续' : '已驳回'}: ${safeNote}`
+        ? input.decision === 'approve'
+          ? m.approvalWithNote(safeNote)
+          : m.rejectionWithNote(safeNote)
         : input.decision === 'approve'
-          ? '已批准继续执行。'
-          : '已驳回该请求。';
+          ? m.approvalDefault
+          : m.rejectionDefault;
 
       this.boardDb.db
         .prepare(

@@ -9,6 +9,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const dataDir = path.resolve(
   process.env.AGENT_BOARD_DATA_DIR || path.join(os.homedir(), '.local', 'share', 'agent-board'),
 );
+const locale = (process.env.AGENT_BOARD_LOCALE || '').trim();
 const nodeBin = process.execPath;
 const nodeDir = path.dirname(nodeBin);
 const daemonEntry = path.join(repoRoot, 'dist', 'daemon', 'server.js');
@@ -64,7 +65,7 @@ WorkingDirectory=${systemdEnvEscape(repoRoot)}
 Environment=${systemdArgQuote(`PATH=${servicePathEnv}`)}
 Environment=${systemdArgQuote(`AGENT_BOARD_DATA_DIR=${dataDir}`)}
 Environment=AGENT_BOARD_HOST=127.0.0.1
-Environment=AGENT_BOARD_PORT=8788
+Environment=AGENT_BOARD_PORT=8788${locale ? `\nEnvironment=${systemdArgQuote(`AGENT_BOARD_LOCALE=${locale}`)}` : ''}
 ExecStart=${systemdArgQuote(nodeBin)} ${systemdArgQuote(daemonEntry)}
 Restart=on-failure
 RestartSec=5

@@ -53,6 +53,7 @@ async function main() {
   );
   const boardUrl = (process.env.AGENT_BOARD_URL || 'http://127.0.0.1:8788').trim();
   const nodeId = (process.env.AGENT_BOARD_NODE_ID || '').trim();
+  const locale = (process.env.AGENT_BOARD_LOCALE || '').trim();
 
   // Clean destination directory cleanly
   if (fs.existsSync(pluginDestDir)) {
@@ -75,6 +76,11 @@ async function main() {
   } else {
     delete mcpConfig.mcpServers.board.env.AGENT_BOARD_NODE_ID;
   }
+  if (locale) {
+    mcpConfig.mcpServers.board.env.AGENT_BOARD_LOCALE = locale;
+  } else {
+    delete mcpConfig.mcpServers.board.env.AGENT_BOARD_LOCALE;
+  }
   fs.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}\n`, 'utf-8');
 
   const sidecarConfigPath = path.join(pluginDestDir, 'sidecars', 'dispatcher', 'sidecar.json');
@@ -88,6 +94,11 @@ async function main() {
     sidecarConfig.env.AGENT_BOARD_NODE_ID = nodeId;
   } else {
     delete sidecarConfig.env.AGENT_BOARD_NODE_ID;
+  }
+  if (locale) {
+    sidecarConfig.env.AGENT_BOARD_LOCALE = locale;
+  } else {
+    delete sidecarConfig.env.AGENT_BOARD_LOCALE;
   }
   sidecarConfig.sandbox = {
     ...(sidecarConfig.sandbox ?? {}),
@@ -109,7 +120,7 @@ async function main() {
   ]);
 
   console.log(`Installed agent-board plugin to ${pluginDestDir}`);
-  console.log(`Configured AGENT_BOARD_URL=${boardUrl}, AGENT_BOARD_DATA_DIR=${dataDir}${nodeId ? `, AGENT_BOARD_NODE_ID=${nodeId}` : ''}`);
+  console.log(`Configured AGENT_BOARD_URL=${boardUrl}, AGENT_BOARD_DATA_DIR=${dataDir}${nodeId ? `, AGENT_BOARD_NODE_ID=${nodeId}` : ''}${locale ? `, AGENT_BOARD_LOCALE=${locale}` : ''}`);
 }
 
 main().catch((err) => {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BoardClient } from '../shared/client.js';
+import { getServerMessages } from '../shared/i18n.js';
 
 export interface HookInput {
   conversationId?: string;
@@ -87,9 +88,8 @@ export async function buildHookInjection(input: HookInput): Promise<Record<strin
     }
     writeSeenSeqs(statePath, seen);
 
-    const ticketIds = [...new Set(unseen.map((d) => d.ticket_id).filter(Boolean))].slice(0, 5);
-    const preview = ticketIds.length > 0 ? `（${ticketIds.join(', ')}）` : '';
-    const msg = `[Agent Board] 你有 ${unseen.length} 条未确认的跨项目工单通知${preview}。请在适当时机调用 board_list_inbox / board_get_ticket 查看并确认（board_ack_delivery）。`;
+    const ticketIds = [...new Set(unseen.map((d) => d.ticket_id).filter((id): id is string => Boolean(id)))].slice(0, 5);
+    const msg = getServerMessages().hookInboxNotice(unseen.length, ticketIds);
 
     return {
       injectSteps: [

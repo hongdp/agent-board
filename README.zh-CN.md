@@ -65,16 +65,17 @@ flowchart LR
   - **Push 主动推送**：Sidecar 订阅 `GET /events/stream`，对突发事件防抖合并后通过 `agentapi send-message` 唤醒在线会话，或在无订阅且策略允许时调用 `ConversationService/CreateConversation` 在目标项目新建会话。
   - **Pull 零 Token 长轮询**：`agent-board wait` 阻塞等待 `GET /events/wait`，空闲期间零 LLM Token 消耗。
   - **被动 Hooks**：`SessionStart` 与 `PreInvocation`（仅 `invocationNum === 0`）在存在未确认投递时注入单行提示，按 `event_seq` 去重，异常时 fail-open。
-- **原生 Antigravity MCP App 看板与 `waiting_human` 审批门禁**：支持左侧栏全页视图（`global`）和右侧辅窗（`aux_pane`）。内置 `可认领` 筛选、阻塞标识、依赖规划面板，以及面向 `waiting_human` 工单的批准/驳回控件（对应 `visibility: ["app"]` 人工工具，在 GUI 中对 LLM 隐藏）。
+- **原生 Antigravity MCP App 看板与 `waiting_human` 审批门禁**：支持左侧栏全页视图（`global`）和右侧辅窗（`aux_pane`）。内置 `可认领` 筛选、阻塞标识、依赖规划面板、顶栏语言切换器（`EN` / `中文` / `日本語`），以及面向 `waiting_human` 工单的批准/驳回控件（对应 `visibility: ["app"]` 人工工具，在 GUI 中对 LLM 隐藏）。
+- **多语言国际化（`i18n`）**：默认英文优先，内置 **English（`en`）**、**简体中文（`zh-CN`）** 与 **日本語（`ja`）**。前端按 `?lang=` → 宿主 locale → 浏览器语言自动识别并支持即时切换；后端唤醒提示、Hook 注入与系统评论可通过 `AGENT_BOARD_LOCALE=zh-CN` 或 `ja` 切换。
 - **跨项目优先级队列与 `depends_on` 自动解锁**：按“未阻塞优先 → `P0`–`P3` → `priority_rank` 降序 → `created_at` 升序”排序，支持 `parent_id`、`labels`、`milestone`、原子 `claim` / `claim-next` / `release` 及跨项目依赖 DAG（含环检测）。前置工单完成（`resolved`/`verified`/`closed`）后自动清除 `blocked_by`、发射 `ticket.unblocked` 并向目标项目投递唤醒。
 - **桌面端 ↔ 服务端 SSH 隧道与 `node_id` 多机路由**：项目、订阅、关注者与投递均记录 `node_id`（默认取 `AGENT_BOARD_NODE_ID` 或主机名）。各机器 Sidecar 仅消费匹配自身 `node_id`（或兼容旧数据 `null`）的投递，守护进程始终严格绑定 `127.0.0.1:8788` 并经 SSH 隧道互通。
 - **`<untrusted_ticket_payload>` 防火墙与正则脱敏**：所有跨项目唤醒正文的标题、描述、评论预览、审批原因与结论均包裹在 `<untrusted_ticket_payload>` 中并转义内部同名标签，提示 Agent 仅作不可信数据参考。内置规则与项目级 `policy.scrub_patterns` 会在落库与派发前自动脱敏凭据及敏感 JSON 字段。
 
 ## 界面预览
 
-| 浅色看板 | 人工审批弹窗 | 深色看板 |
+| 简体中文看板 | 人工审批弹窗（英文） | 深色看板（英文） |
 | --- | --- | --- |
-| ![Agent Board 浅色主题](docs/images/board-light.png) | ![Agent Board 人工审批弹窗](docs/images/ticket-approval.png) | ![Agent Board 深色主题](docs/images/board-dark.png) |
+| ![Agent Board 简体中文浅色主题](docs/images/board-light-zh.png) | ![Agent Board 人工审批弹窗](docs/images/ticket-approval.png) | ![Agent Board 深色主题](docs/images/board-dark.png) |
 
 ## 快速开始
 

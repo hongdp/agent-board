@@ -1,0 +1,57 @@
+Agent Board
+Copyright (c) 2026 hongdp
+
+Licensed under the MIT License. See LICENSE for the full license text.
+
+================================================================================
+Trademark Notice
+================================================================================
+
+"Google" and "Google Antigravity" are trademarks of Google LLC.
+Agent Board is an independent open-source project and is not affiliated with,
+endorsed by, sponsored by, or officially supported by Google LLC.
+
+================================================================================
+Third-Party Dependencies
+================================================================================
+
+Agent Board incorporates or builds with the following third-party open-source
+packages. Each package remains governed by its respective license.
+
+Runtime Dependencies:
+- @modelcontextprotocol/ext-apps (1.7.5) — MIT License
+  https://github.com/modelcontextprotocol/ext-apps
+- @modelcontextprotocol/sdk (1.32.3) — MIT License
+  https://modelcontextprotocol.io
+- react (19.3.1) — MIT License
+  https://react.dev/
+- react-dom (19.3.1) — MIT License
+  https://react.dev/
+- zod (3.25.76) — MIT License
+  https://zod.dev
+
+Development & Build Dependencies:
+- @types/node (22.20.8) — MIT License
+  https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node
+- @types/react (19.3.4) — MIT License
+  https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react
+- @types/react-dom (19.3.0) — MIT License
+  https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom
+- @vitejs/plugin-react (4.7.0) — MIT License
+  https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#readme
+- esbuild (0.25.12) — MIT License
+  https://esbuild.github.io
+- tsx (4.23.18) — MIT License
+  https://tsx.hirok.io
+- typescript (5.9.3) — Apache-2.0 License
+  https://www.typescriptlang.org/
+- vite (6.4.6) — MIT License
+  https://vite.dev
+- vite-plugin-singlefile (2.3.4) — MIT License
+  https://github.com/richardtallent/vite-plugin-singlefile/tree/main/#readme
+- vitest (3.2.7) — MIT License
+  https://github.com/vitest-dev/vitest
+
+Note: Versions listed above reflect the locked dependency graph at release time;
+refer to package-lock.json and each package's LICENSE file for transitive
+dependencies and exact notices.

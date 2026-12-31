@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build server and UI
+        run: npm run build
+
+      - name: Type-check UI
+        run: npx tsc -p tsconfig.ui.json --noEmit
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Build and install plugin bundle to temporary directory
+        env:
+          AGENT_BOARD_PLUGIN_DIR: /tmp/ci-plugin
+        run: npm run install:plugin
+
+      - name: Verify bundled plugin artifacts
+        run: |
+          test -f dist/ui/index.html
+          test -f /tmp/ci-plugin/dist/ui/index.html
+          node --check /tmp/ci-plugin/dist/mcp/server.mjs
+          node --check /tmp/ci-plugin/dist/sidecar/dispatcher.mjs
+          node --check /tmp/ci-plugin/dist/hooks/session-start.mjs
+          node --check /tmp/ci-plugin/dist/hooks/pre-invocation.mjs

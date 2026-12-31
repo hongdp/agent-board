@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "sourceMap": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": [
+    "src/shared/**/*.ts",
+    "src/daemon/**/*.ts",
+    "src/mcp/**/*.ts",
+    "src/sidecar/**/*.ts",
+    "src/hooks/**/*.ts",
+    "src/cli/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist", "src/ui", "tests"]
+}

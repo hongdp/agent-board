@@ -1,0 +1,14 @@
+{
+  "command": "node",
+  "args": ["../../dist/sidecar/dispatcher.mjs"],
+  "env": {
+    "AGENT_BOARD_URL": "http://127.0.0.1:8788"
+  },
+  "restart_policy": "always",
+  "display_name": "Agent Board Dispatcher",
+  "description": "Subscribes to Agent Board events and wakes target project conversations.",
+  "sandbox": {
+    "read_only_paths": [],
+    "allowed_http_hosts": ["127.0.0.1:8788", "localhost:8788"]
+  }
+}

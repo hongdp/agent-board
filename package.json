@@ -1,0 +1,73 @@
+{
+  "name": "agent-board",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Cross-project multi-agent coordination protocol, middleware, and priority tracking board for Google Antigravity",
+  "license": "MIT",
+  "author": "hongdp",
+  "homepage": "https://github.com/hongdp/agent-board#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hongdp/agent-board.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hongdp/agent-board/issues"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "multi-agent",
+    "agent-coordination",
+    "protocol",
+    "middleware",
+    "mcp",
+    "mcp-app",
+    "kanban",
+    "priority-queue",
+    "cross-project"
+  ],
+  "files": [
+    "dist",
+    "plugin",
+    "scripts",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md"
+  ],
+  "bin": {
+    "agent-board": "./dist/cli/index.js"
+  },
+  "scripts": {
+    "build:server": "tsc -p tsconfig.json && chmod +x dist/cli/index.js",
+    "build:ui": "vite build",
+    "build": "npm run build:server && npm run build:ui",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "install:plugin": "node scripts/install-plugin.mjs",
+    "install:service": "node scripts/install-service.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.1",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vite-plugin-singlefile": "^2.2.0",
+    "vitest": "^3.0.7"
+  }
+}

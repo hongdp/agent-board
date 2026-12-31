@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "board": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/dist/mcp/server.mjs"],
+      "env": {
+        "AGENT_BOARD_URL": "http://127.0.0.1:8788"
+      },
+      "timeoutSeconds": 180
+    }
+  }
+}

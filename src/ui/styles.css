@@ -13,8 +13,22 @@
   --ab-muted-dark: #9ba3b2;
   --ab-border-light: #dde2ea;
   --ab-border-dark: #2f3542;
+  --ab-control-border-light: #828d9e;
+  --ab-control-border-dark: #6b7689;
+  --ab-surface-hover-light: #e5e9f0;
+  --ab-surface-hover-dark: #2f3543;
   --ab-accent-light: #2563eb;
   --ab-accent-dark: #60a5fa;
+  --ab-accent-solid-light: #2563eb;
+  --ab-accent-solid-dark: #2563eb;
+  --ab-accent-solid-hover-light: #1d4ed8;
+  --ab-accent-solid-hover-dark: #1d4ed8;
+  --ab-accent-solid-fg: #ffffff;
+  --ab-approve-bg-light: #15803d;
+  --ab-approve-bg-dark: #15803d;
+  --ab-approve-bg-hover-light: #166534;
+  --ab-approve-bg-hover-dark: #166534;
+  --ab-approve-fg: #ffffff;
   --ab-danger-bg-light: #fee2e2;
   --ab-danger-bg-dark: #3f1d22;
   --ab-danger-text-light: #b91c1c;
@@ -38,7 +52,13 @@
   --ab-text: var(--color-text-primary, light-dark(var(--ab-text-light), var(--ab-text-dark)));
   --ab-muted: var(--color-text-secondary, light-dark(var(--ab-muted-light), var(--ab-muted-dark)));
   --ab-border: var(--color-border-primary, light-dark(var(--ab-border-light), var(--ab-border-dark)));
+  --ab-control-border: light-dark(var(--ab-control-border-light), var(--ab-control-border-dark));
+  --ab-surface-hover: light-dark(var(--ab-surface-hover-light), var(--ab-surface-hover-dark));
   --ab-accent: var(--color-ring-primary, light-dark(var(--ab-accent-light), var(--ab-accent-dark)));
+  --ab-accent-solid: light-dark(var(--ab-accent-solid-light), var(--ab-accent-solid-dark));
+  --ab-accent-solid-hover: light-dark(var(--ab-accent-solid-hover-light), var(--ab-accent-solid-hover-dark));
+  --ab-approve-bg: light-dark(var(--ab-approve-bg-light), var(--ab-approve-bg-dark));
+  --ab-approve-bg-hover: light-dark(var(--ab-approve-bg-hover-light), var(--ab-approve-bg-hover-dark));
   --ab-danger-bg: var(--color-background-danger, light-dark(var(--ab-danger-bg-light), var(--ab-danger-bg-dark)));
   --ab-danger-text: var(--color-text-danger, light-dark(var(--ab-danger-text-light), var(--ab-danger-text-dark)));
   --ab-warn-bg: var(--color-background-warning, light-dark(var(--ab-warn-bg-light), var(--ab-warn-bg-dark)));
@@ -60,7 +80,13 @@
     --ab-text: var(--color-text-primary, var(--ab-text-dark));
     --ab-muted: var(--color-text-secondary, var(--ab-muted-dark));
     --ab-border: var(--color-border-primary, var(--ab-border-dark));
+    --ab-control-border: var(--ab-control-border-dark);
+    --ab-surface-hover: var(--ab-surface-hover-dark);
     --ab-accent: var(--color-ring-primary, var(--ab-accent-dark));
+    --ab-accent-solid: var(--ab-accent-solid-dark);
+    --ab-accent-solid-hover: var(--ab-accent-solid-hover-dark);
+    --ab-approve-bg: var(--ab-approve-bg-dark);
+    --ab-approve-bg-hover: var(--ab-approve-bg-hover-dark);
     --ab-danger-bg: var(--color-background-danger, var(--ab-danger-bg-dark));
     --ab-danger-text: var(--color-text-danger, var(--ab-danger-text-dark));
     --ab-warn-bg: var(--color-background-warning, var(--ab-warn-bg-dark));
@@ -97,6 +123,10 @@ body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+html {
+  scroll-padding-top: 108px;
 }
 
 .visually-hidden {
@@ -173,9 +203,10 @@ body {
   font-size: 0.9rem;
   color: var(--ab-text);
   background-color: var(--ab-surface);
-  border: 1px solid var(--ab-border);
+  border: 1px solid var(--ab-control-border);
   border-radius: var(--ab-radius-sm);
   padding: 5px 8px;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .ab-search-input {
@@ -195,7 +226,9 @@ body {
 .ab-search-input:focus-visible,
 .ab-btn:focus-visible,
 .ab-card:focus-visible,
-.ab-pill-btn:focus-visible {
+.ab-pill-btn:focus-visible,
+.ab-details summary:focus-visible,
+input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--ab-accent);
   outline-offset: 2px;
 }
@@ -210,7 +243,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px solid var(--ab-border);
+  border: 1px solid var(--ab-control-border);
   background-color: var(--ab-surface-alt);
   color: var(--ab-text);
   border-radius: var(--ab-radius-sm);
@@ -220,10 +253,15 @@ body {
   font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ab-btn:hover:not(:disabled) {
-  filter: brightness(0.96);
+  background-color: var(--ab-surface-hover);
+}
+
+.ab-btn:active:not(:disabled) {
+  opacity: 0.88;
 }
 
 .ab-btn:disabled {
@@ -232,9 +270,14 @@ body {
 }
 
 .ab-btn-primary {
-  background-color: var(--ab-accent);
-  border-color: var(--ab-accent);
-  color: #ffffff;
+  background-color: var(--ab-accent-solid);
+  border-color: var(--ab-accent-solid);
+  color: var(--ab-accent-solid-fg);
+}
+
+.ab-btn-primary:hover:not(:disabled) {
+  background-color: var(--ab-accent-solid-hover);
+  border-color: var(--ab-accent-solid-hover);
 }
 
 .ab-btn-danger {
@@ -243,10 +286,20 @@ body {
   color: var(--ab-danger-text);
 }
 
+.ab-btn-danger:hover:not(:disabled) {
+  background-color: var(--ab-danger-bg);
+  opacity: 0.9;
+}
+
 .ab-btn-approve {
-  background-color: var(--ab-ok-bg);
-  border-color: var(--ab-ok-text);
-  color: var(--ab-ok-text);
+  background-color: var(--ab-approve-bg);
+  border-color: var(--ab-approve-bg);
+  color: var(--ab-approve-fg);
+}
+
+.ab-btn-approve:hover:not(:disabled) {
+  background-color: var(--ab-approve-bg-hover);
+  border-color: var(--ab-approve-bg-hover);
 }
 
 .ab-btn-sm {
@@ -255,7 +308,7 @@ body {
 }
 
 .ab-pill-btn {
-  border: 1px solid var(--ab-border);
+  border: 1px solid var(--ab-control-border);
   background-color: var(--ab-surface);
   color: var(--ab-muted);
   border-radius: 999px;
@@ -266,12 +319,18 @@ body {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ab-pill-btn:hover:not([aria-pressed="true"]) {
+  background-color: var(--ab-surface-hover);
+  color: var(--ab-text);
 }
 
 .ab-pill-btn[aria-pressed="true"] {
-  background-color: var(--ab-accent);
-  border-color: var(--ab-accent);
-  color: #ffffff;
+  background-color: var(--ab-accent-solid);
+  border-color: var(--ab-accent-solid);
+  color: var(--ab-accent-solid-fg);
 }
 
 .ab-main {
@@ -323,7 +382,7 @@ body {
   display: grid;
   grid-template-columns: 1fr;
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
 }
 
 @container board-shell (min-width: 560px) {
@@ -347,6 +406,7 @@ body {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  min-height: 240px;
 }
 
 .ab-col-header {
@@ -366,6 +426,7 @@ body {
   border: 1px solid var(--ab-border);
   border-radius: 999px;
   padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ab-card-list {
@@ -387,10 +448,19 @@ body {
   cursor: pointer;
   color: var(--ab-text);
   font: inherit;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .ab-card:hover {
   border-color: var(--ab-accent);
+}
+
+.ab-card-p0 {
+  border-inline-start: 3px solid var(--ab-danger-text);
+}
+
+.ab-card-blocked {
+  border-inline-start: 3px dashed var(--ab-warn-text);
 }
 
 .ab-card-top {
@@ -405,6 +475,7 @@ body {
   font-size: 0.76rem;
   color: var(--ab-muted);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .ab-card-title {
@@ -560,6 +631,7 @@ dialog.ab-dialog {
   width: min(680px, calc(100dvw - 20px));
   max-height: calc(100dvh - 28px);
   overflow: auto;
+  scroll-padding-top: 84px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
 }
 
@@ -784,4 +856,33 @@ dialog.ab-dialog::backdrop {
   padding: 2px 6px;
   font-size: 0.78rem;
   max-width: 78px;
+}
+
+.ab-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ab-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ab-banner-approval {
+  align-items: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

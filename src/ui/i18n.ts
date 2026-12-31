@@ -49,6 +49,7 @@ export interface UiMessages {
   approvalBanner: (count: number) => string;
   viewPendingOnly: string;
   emptyStateTitle: string;
+  resetFiltersBtn: string;
   columnEmpty: string;
   blockedBadge: string;
   reportCountBadge: (count: number) => string;

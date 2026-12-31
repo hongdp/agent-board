@@ -37,6 +37,7 @@ export const ZH_CN_UI_MESSAGES: UiMessages = {
   approvalBanner: (count) => `有 ${count} 张工单等待你的审批。`,
   viewPendingOnly: '仅看待审批',
   emptyStateTitle: '当前筛选条件下暂无工单',
+  resetFiltersBtn: '重置筛选',
   columnEmpty: '暂无',
   blockedBadge: '已阻塞',
   reportCountBadge: (count) => `+${count} 次反馈`,

@@ -37,6 +37,7 @@ export const JA_UI_MESSAGES: UiMessages = {
   approvalBanner: (count) => `${count} 件のチケットが承認待ちです。`,
   viewPendingOnly: '承認待ちのみ表示',
   emptyStateTitle: '条件に一致するチケットはありません',
+  resetFiltersBtn: 'フィルターをリセット',
   columnEmpty: 'なし',
   blockedBadge: 'ブロック中',
   reportCountBadge: (count) => `+${count} 件`,

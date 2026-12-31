@@ -53,6 +53,11 @@ function ticketColumn(status: TicketStatus): ColumnKey {
   return 'done';
 }
 
+function shouldShowCardStatus(status: TicketStatus): boolean {
+  // Omit redundant badges when card status matches its single-status column header
+  return status !== 'open' && status !== 'in_progress' && status !== 'resolved';
+}
+
 function matchStatusFilter(ticket: Ticket, filter: StatusFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'ready') {
@@ -337,6 +342,13 @@ export function BoardApp() {
   const projects = snapshot?.projects ?? [];
   const waitingHumanCount = snapshot?.stats.waiting_human_count ?? 0;
   const overdueCount = snapshot?.stats.overdue_delivery_count ?? 0;
+  const hasActiveFilters = Boolean(projectFilter || statusFilter !== 'all' || searchQuery.trim());
+
+  const handleResetFilters = () => {
+    setProjectFilter('');
+    setStatusFilter('all');
+    setSearchQuery('');
+  };
 
   return (
     <div className="ab-shell">
@@ -445,7 +457,7 @@ export function BoardApp() {
         {phase === 'ready' && snapshot && (
           <>
             {waitingHumanCount > 0 && (
-              <div className="ab-banner ab-banner-warn" role="status">
+              <div className="ab-banner ab-banner-warn" role="status" aria-atomic="true">
                 <span>{t.approvalBanner(waitingHumanCount)}</span>
                 <button
                   type="button"
@@ -469,9 +481,16 @@ export function BoardApp() {
             {visibleTickets.length === 0 ? (
               <div className="ab-empty-state">
                 <strong>{t.emptyStateTitle}</strong>
-                <button type="button" className="ab-btn ab-btn-primary" onClick={() => setCreateOpen(true)}>
-                  {t.newTicketBtn}
-                </button>
+                <div className="ab-empty-actions">
+                  {hasActiveFilters && (
+                    <button type="button" className="ab-btn" onClick={handleResetFilters}>
+                      {t.resetFiltersBtn}
+                    </button>
+                  )}
+                  <button type="button" className="ab-btn ab-btn-primary" onClick={() => setCreateOpen(true)}>
+                    {t.newTicketBtn}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="ab-columns">
@@ -488,43 +507,54 @@ export function BoardApp() {
                         {items.length === 0 ? (
                           <div className="ab-col-empty">{t.columnEmpty}</div>
                         ) : (
-                          items.map((ticket) => (
-                            <button
-                              key={ticket.id}
-                              type="button"
-                              className="ab-card"
-                              onClick={() => handleSelectTicket(ticket.id)}
-                            >
-                              <div className="ab-card-top">
-                                <span className="ab-ticket-id">{ticket.id}</span>
-                                <span className={severityClass(ticket.severity)}>{ticket.severity}</span>
-                                <span className={statusBadgeClass(ticket.status)}>{t.statuses[ticket.status]}</span>
-                                {ticket.is_blocked && <span className="ab-badge ab-badge-warn">{t.blockedBadge}</span>}
-                                {ticket.report_count > 1 && (
-                                  <span className="ab-badge ab-badge-warn">+{ticket.report_count}</span>
-                                )}
-                              </div>
-                              <div className="ab-card-title">{ticket.title}</div>
-                              {ticket.labels?.length > 0 && (
-                                <div className="ab-card-labels">
-                                  {ticket.labels.slice(0, 2).map((label) => (
-                                    <span key={label} className="ab-label-pill">
-                                      {label}
-                                    </span>
-                                  ))}
-                                  {ticket.labels.length > 2 && (
-                                    <span className="ab-label-pill">+{ticket.labels.length - 2}</span>
+                          items.map((ticket) => {
+                            const cardClass = [
+                              'ab-card',
+                              ticket.severity === 'P0' ? 'ab-card-p0' : '',
+                              ticket.is_blocked ? 'ab-card-blocked' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ');
+                            return (
+                              <button
+                                key={ticket.id}
+                                type="button"
+                                className={cardClass}
+                                onClick={() => handleSelectTicket(ticket.id)}
+                              >
+                                <div className="ab-card-top">
+                                  <span className="ab-ticket-id">{ticket.id}</span>
+                                  <span className={severityClass(ticket.severity)}>{ticket.severity}</span>
+                                  {shouldShowCardStatus(ticket.status) && (
+                                    <span className={statusBadgeClass(ticket.status)}>{t.statuses[ticket.status]}</span>
+                                  )}
+                                  {ticket.is_blocked && <span className="ab-badge ab-badge-warn">{t.blockedBadge}</span>}
+                                  {ticket.report_count > 1 && (
+                                    <span className="ab-badge ab-badge-warn">+{ticket.report_count}</span>
                                   )}
                                 </div>
-                              )}
-                              <div className="ab-card-meta">
-                                <span className="ab-route-pill">
-                                  {projectLabel(ticket.source_project, projects)} → {projectLabel(ticket.target_project, projects)}
-                                </span>
-                                <time dateTime={ticket.updated_at}>{formatRelativeTime(ticket.updated_at, t)}</time>
-                              </div>
-                            </button>
-                          ))
+                                <div className="ab-card-title">{ticket.title}</div>
+                                {ticket.labels?.length > 0 && (
+                                  <div className="ab-card-labels">
+                                    {ticket.labels.slice(0, 2).map((label) => (
+                                      <span key={label} className="ab-label-pill">
+                                        {label}
+                                      </span>
+                                    ))}
+                                    {ticket.labels.length > 2 && (
+                                      <span className="ab-label-pill">+{ticket.labels.length - 2}</span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className="ab-card-meta">
+                                  <span className="ab-route-pill">
+                                    {projectLabel(ticket.source_project, projects)} → {projectLabel(ticket.target_project, projects)}
+                                  </span>
+                                  <time dateTime={ticket.updated_at}>{formatRelativeTime(ticket.updated_at, t)}</time>
+                                </div>
+                              </button>
+                            );
+                          })
                         )}
                       </div>
                     </section>

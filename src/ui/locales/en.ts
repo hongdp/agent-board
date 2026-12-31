@@ -37,6 +37,7 @@ export const EN_UI_MESSAGES: UiMessages = {
   approvalBanner: (count) => `${count} ticket${count === 1 ? ' is' : 's are'} waiting for your approval.`,
   viewPendingOnly: 'Show pending',
   emptyStateTitle: 'No tickets match the current filters',
+  resetFiltersBtn: 'Reset filters',
   columnEmpty: 'None',
   blockedBadge: 'Blocked',
   reportCountBadge: (count) => `+${count} reports`,

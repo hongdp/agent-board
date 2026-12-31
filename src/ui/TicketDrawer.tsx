@@ -153,12 +153,17 @@ export function TicketDrawer({
       className="ab-dialog"
       aria-labelledby={titleId}
       onClose={handleCloseEvent}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) {
+          dialogRef.current.close();
+        }
+      }}
     >
       <div className="ab-dialog-header">
         <div>
-          <h1 id={titleId} className="ab-dialog-title">
+          <h2 id={titleId} className="ab-dialog-title">
             {ticket ? `${ticket.id} · ${ticket.title}` : t.drawer.defaultTitle}
-          </h1>
+          </h2>
           {ticket && (
             <div className="ab-card-top">
               <span className={severityClass(ticket.severity)}>{ticket.severity}</span>
@@ -190,7 +195,7 @@ export function TicketDrawer({
         {ticket && detail && (
           <>
             {ticket.status === 'waiting_human' && (
-              <section className="ab-banner ab-banner-danger" aria-label={t.drawer.approvalAriaLabel}>
+              <section className="ab-banner ab-banner-danger ab-banner-approval" aria-label={t.drawer.approvalAriaLabel}>
                 <div className="ab-field ab-banner-grow">
                   <strong>{t.drawer.approvalHeading}</strong>
                   <span>{ticket.approval_reason || t.drawer.approvalDefaultReason}</span>
@@ -228,13 +233,13 @@ export function TicketDrawer({
             )}
 
             <section>
-              <h2 className="ab-section-title">{t.drawer.descriptionHeading}</h2>
+              <h3 className="ab-section-title">{t.drawer.descriptionHeading}</h3>
               <pre className="ab-pre-text">{ticket.description}</pre>
             </section>
 
             {hasPlanning && (
               <section>
-                <h2 className="ab-section-title">{t.drawer.planningHeading}</h2>
+                <h3 className="ab-section-title">{t.drawer.planningHeading}</h3>
                 <dl className="ab-plan-grid">
                   {(ticket.depends_on?.length ?? 0) > 0 && (
                     <>
@@ -294,7 +299,7 @@ export function TicketDrawer({
 
             {ticket.resolution_summary && (
               <section>
-                <h2 className="ab-section-title">{t.drawer.resolutionHeading}</h2>
+                <h3 className="ab-section-title">{t.drawer.resolutionHeading}</h3>
                 <pre className="ab-pre-text">
                   {ticket.resolution_summary}
                   {ticket.verification_evidence
@@ -324,7 +329,7 @@ export function TicketDrawer({
             </section>
 
             <section>
-              <h2 className="ab-section-title">{t.drawer.threadHeading(detail.comments.length)}</h2>
+              <h3 className="ab-section-title">{t.drawer.threadHeading(detail.comments.length)}</h3>
               <div className="ab-timeline">
                 {detail.comments.length === 0 && <p className="ab-col-empty">{t.drawer.noComments}</p>}
                 {detail.comments.map((c) => {
@@ -360,7 +365,7 @@ export function TicketDrawer({
                 onKeyDown={handleKeyDown}
                 required
               />
-              <div className="ab-row-actions">
+              <div className="ab-row-between">
                 <label htmlFor={notifyId} className="ab-checkbox-row">
                   <input
                     id={notifyId}

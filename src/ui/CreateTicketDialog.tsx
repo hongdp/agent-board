@@ -137,11 +137,16 @@ export function CreateTicketDialog({
       className="ab-dialog"
       aria-labelledby={titleId}
       onClose={handleCloseEvent}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) {
+          dialogRef.current.close();
+        }
+      }}
     >
       <div className="ab-dialog-header">
-        <h1 id={titleId} className="ab-dialog-title">
+        <h2 id={titleId} className="ab-dialog-title">
           {t.create.title}
-        </h1>
+        </h2>
         <button type="button" className="ab-btn ab-btn-sm" onClick={() => dialogRef.current?.close()}>
           {t.create.cancelBtn}
         </button>

@@ -101,58 +101,49 @@ Trackable wakeup record linking an `event_seq` to a recipient.
 `OPEN_STATUSES` = `{ open, triaged, in_progress, need_info, waiting_human }`.
 `TERMINAL_DONE_STATUSES` = `{ resolved, verified, closed }`.
 
+The diagram below shows the primary lifecycle and review loops. Shortcut transitions (such as direct resolution or triage dismissal) and reopen edges are listed in the full transition matrix underneath.
+
 ```mermaid
 stateDiagram-v2
   [*] --> open
-  open --> triaged
-  open --> in_progress
-  open --> need_info
-  open --> waiting_human
-  open --> resolved
-  open --> wontfix
-  open --> duplicate
 
-  triaged --> in_progress
-  triaged --> need_info
-  triaged --> waiting_human
-  triaged --> resolved
-  triaged --> wontfix
-  triaged --> duplicate
+  open --> triaged : triage
+  open --> in_progress : claim
+  triaged --> in_progress : claim
 
-  in_progress --> need_info
-  in_progress --> waiting_human
-  in_progress --> resolved
-  in_progress --> wontfix
-  in_progress --> duplicate
+  in_progress --> need_info : question
+  need_info --> in_progress : answer
+  in_progress --> waiting_human : approval / hop limit
+  waiting_human --> in_progress : approve
 
-  need_info --> in_progress
-  need_info --> waiting_human
-  need_info --> resolved
-  need_info --> wontfix
-  need_info --> closed
+  in_progress --> resolved : resolve
+  resolved --> verified : verify
+  resolved --> closed : close
+  verified --> closed : close
+  resolved --> in_progress : fail verify
 
-  waiting_human --> in_progress
-  waiting_human --> need_info
-  waiting_human --> resolved
-  waiting_human --> wontfix
-  waiting_human --> closed
-  waiting_human --> duplicate
-
-  resolved --> verified
-  resolved --> closed
-  resolved --> in_progress
-  resolved --> waiting_human
-
-  verified --> closed
-  verified --> in_progress
-
-  closed --> open
-  closed --> in_progress
-  wontfix --> open
+  waiting_human --> wontfix : reject
   wontfix --> closed
-  duplicate --> open
+  open --> duplicate : duplicate
   duplicate --> closed
 ```
+
+### Full Transition Matrix
+
+Matches `VALID_TRANSITIONS` in `src/daemon/service.ts` (self-transitions are also allowed as idempotent updates):
+
+| From | Allowed Target States | Typical Trigger |
+| :--- | :--- | :--- |
+| `open` | `triaged`, `in_progress`, `need_info`, `waiting_human`, `resolved`, `wontfix`, `duplicate` | Triage, claim, clarify, escalate, shortcut resolve, or dismiss |
+| `triaged` | `in_progress`, `need_info`, `waiting_human`, `resolved`, `wontfix`, `duplicate` | Claim, clarify, escalate, shortcut resolve, or dismiss |
+| `in_progress` | `need_info`, `waiting_human`, `resolved`, `wontfix`, `duplicate` | Ask requester, request approval / hit hop limit, resolve, or dismiss |
+| `need_info` | `in_progress`, `waiting_human`, `resolved`, `wontfix`, `closed` | Requester answers, escalate, resolve, reject, or close stale ticket |
+| `waiting_human` | `in_progress`, `need_info`, `resolved`, `wontfix`, `closed`, `duplicate` | Human approves, requests info, resolves, rejects, closes, or marks duplicate |
+| `resolved` | `verified`, `closed`, `in_progress`, `waiting_human` | Requester verifies, closes, reopens on failed check, or escalates |
+| `verified` | `closed`, `in_progress` | Archive as closed, or reopen if regression occurs |
+| `closed` | `open`, `in_progress` | Reopen ticket |
+| `wontfix` | `closed`, `open` | Archive as closed, or reopen |
+| `duplicate` | `closed`, `open` | Archive as closed, or reopen |
 
 Key transition rules enforced by the daemon:
 - Any transition to `waiting_human` requires a non-empty `reason`.

@@ -143,6 +143,7 @@ export function TicketDrawer({
       ((ticket.depends_on?.length ?? 0) > 0 ||
         (ticket.blocked_by?.length ?? 0) > 0 ||
         ticket.parent_id ||
+        ticket.linked_ticket_id ||
         ticket.milestone ||
         (ticket.labels?.length ?? 0) > 0),
   );
@@ -273,6 +274,14 @@ export function TicketDrawer({
                       </dd>
                     </>
                   )}
+                  {ticket.linked_ticket_id && (
+                    <>
+                      <dt>{t.drawer.linkedTicketLabel}</dt>
+                      <dd>
+                        <span className="ab-label-pill ab-mono">{ticket.linked_ticket_id}</span>
+                      </dd>
+                    </>
+                  )}
                   {ticket.milestone && (
                     <>
                       <dt>{t.drawer.milestoneLabel}</dt>
@@ -302,6 +311,9 @@ export function TicketDrawer({
                 <h3 className="ab-section-title">{t.drawer.resolutionHeading}</h3>
                 <pre className="ab-pre-text">
                   {ticket.resolution_summary}
+                  {ticket.external_summary
+                    ? `\n\n${t.drawer.externalSummaryLabel}\n${ticket.external_summary}`
+                    : ''}
                   {ticket.verification_evidence
                     ? `\n\n${t.drawer.verificationEvidenceLabel}\n${ticket.verification_evidence}`
                     : ''}
@@ -344,6 +356,12 @@ export function TicketDrawer({
                       <header className="ab-msg-header">
                         <span>
                           <strong>{authorName}</strong> · {t.commentTypes[c.comment_type]}
+                          {c.visibility === 'external' && (
+                            <>
+                              {' '}
+                              <span className="ab-badge ab-badge-info">{t.drawer.externalBadge}</span>
+                            </>
+                          )}
                         </span>
                         <time dateTime={c.created_at}>{formatDateTime(c.created_at, locale)}</time>
                       </header>
@@ -397,6 +415,16 @@ export function TicketDrawer({
                 {ticket.external_ref && (
                   <div>
                     {t.drawer.externalRefLabel} <span className="ab-mono">{ticket.external_ref}</span>
+                  </div>
+                )}
+                {ticket.requester_scope && (
+                  <div>
+                    {t.drawer.requesterScopeLabel} <span className="ab-mono">{ticket.requester_scope}</span>
+                  </div>
+                )}
+                {ticket.dedup_isolation && ticket.dedup_isolation !== 'global' && (
+                  <div>
+                    {t.drawer.dedupIsolationLabel} <span className="ab-mono">{ticket.dedup_isolation}</span>
                   </div>
                 )}
                 <div>

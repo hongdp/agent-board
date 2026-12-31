@@ -4,6 +4,7 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 0.2.x   | :white_check_mark: |
 | 0.1.x   | :white_check_mark: |
 | < 0.1.0 | :x:                |
 
@@ -49,6 +50,28 @@ middleware layer for Google Antigravity.
 - **Rate limiting & payload limits**: Request bodies are capped at 1 MiB. A
   sliding-window limiter enforces 300 requests/min globally and 30 requests/min
   for `POST /api/tickets` (defaults; configurable on `startBoardDaemon`).
+- **Scoped gateway tokens (least-privilege external intake, `v0.2.0`)**:
+  - External gateways can be issued dedicated `abg_*` 256-bit CSPRNG tokens via
+    `agent-board token create` or admin `POST /api/tokens`. Only the **SHA-256
+    hash** and short prefix are stored in SQLite (`scoped_tokens`), verified
+    with `crypto.timingSafeEqual`. Token administration is intentionally omitted
+    from LLM MCP tools.
+  - Every scoped token requires a finite `expires_at` (default 30 days, max 365
+    days), supports instant revocation (`DELETE /api/tokens/:id` -> `401`), and
+    uses isolated rate-limit buckets (`scoped:<id>:general` / `create`).
+  - Scoped tokens are restricted to a **fail-closed 3-endpoint allow-list**:
+    `POST /api/tickets`, `GET /api/tickets/:id` (external view only), and
+    `POST /api/tickets/:id/comments` (`answer`/`comment`, forced
+    `visibility: "external"`). Every other route, method, or forbidden internal
+    field (`linked_ticket_id`, `depends_on`, `parent_id`, `dedup_isolation:
+    "global"`, mismatched `source_project`/`requester_scope`, disallowed
+    `target_project`) is rejected with HTTP `403`.
+  - Unowned, internal, and nonexistent tickets return the identical `404`
+    (`{ "error": "Ticket not found" }`) to prevent ticket-ID enumeration.
+  - `view=external` projects tickets through a strict allow-list DTO
+    (`ExternalTicketView`), never exposing `target_project`, `source_project`,
+    `workspace_path`, `verification_evidence`, `resolution_summary`,
+    `linked_ticket_id`, watchers, deliveries, or `internal` comments.
 - **Desktop ↔ Server multi-machine access**: Never expose the daemon directly
   over LAN or the public internet. Forward `127.0.0.1:8788` over an encrypted
   SSH tunnel (`ssh -N -L 8788:127.0.0.1:8788 <server>`), copy the `0600` token

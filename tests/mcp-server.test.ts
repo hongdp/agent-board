@@ -275,4 +275,78 @@ describe('Stdio MCP Server & MCP App Metadata', () => {
     expect(depRes.isError).toBeFalsy();
     expect((depRes.structuredContent as { ticket: { is_blocked: boolean } }).ticket.is_blocked).toBe(false);
   });
+
+  it('supports v0.2.0 scoped isolation fields, visibility, external_summary, and view=external via stdio MCP', async () => {
+    const internalBase = (await client.callTool({
+      name: 'board_create_ticket',
+      arguments: {
+        source_project: 'support-bot',
+        target_project: 'backend-api',
+        title: 'Internal root ticket',
+        description: 'internal context',
+      },
+    })).structuredContent as { ticket: { id: string } };
+
+    const scoped = (await client.callTool({
+      name: 'board_create_ticket',
+      arguments: {
+        source_project: 'support-bot',
+        target_project: 'backend-api',
+        title: 'External ticket via MCP',
+        description: 'external detail',
+        requester_scope: 'gw:user-1',
+        dedup_isolation: 'requester_scope',
+        linked_ticket_id: internalBase.ticket.id,
+      },
+    })).structuredContent as { ticket: { id: string; requester_scope: string; dedup_isolation: string; linked_ticket_id: string } };
+    expect(scoped.ticket.requester_scope).toBe('gw:user-1');
+    expect(scoped.ticket.dedup_isolation).toBe('requester_scope');
+    expect(scoped.ticket.linked_ticket_id).toBe(internalBase.ticket.id);
+
+    await client.callTool({
+      name: 'board_post_comment',
+      arguments: {
+        ticket_id: scoped.ticket.id,
+        comment_type: 'progress',
+        visibility: 'internal',
+        body: 'PRIVATE_ENGINEER_NOTE',
+      },
+    });
+    await client.callTool({
+      name: 'board_post_comment',
+      arguments: {
+        ticket_id: scoped.ticket.id,
+        comment_type: 'comment',
+        visibility: 'external',
+        body: 'PUBLIC_UPDATE',
+      },
+    });
+    await client.callTool({
+      name: 'board_resolve_ticket',
+      arguments: {
+        ticket_id: scoped.ticket.id,
+        resolution_summary: 'INTERNAL_FIX_SUMMARY',
+        verification_evidence: 'INTERNAL_EVIDENCE',
+        external_summary: 'Issue resolved externally.',
+      },
+    });
+
+    const extView = (await client.callTool({
+      name: 'board_get_ticket',
+      arguments: { ticket_id: scoped.ticket.id, view: 'external' },
+    })).structuredContent as Record<string, unknown>;
+    expect(extView.ticket_id).toBe(scoped.ticket.id);
+    expect(extView.external_summary).toBe('Issue resolved externally.');
+    expect(extView.linked_ticket_id).toBeUndefined();
+    expect(JSON.stringify(extView)).toContain('PUBLIC_UPDATE');
+    expect(JSON.stringify(extView)).not.toContain('PRIVATE_ENGINEER_NOTE');
+    expect(JSON.stringify(extView)).not.toContain('INTERNAL_FIX_SUMMARY');
+
+    const intView = (await client.callTool({
+      name: 'board_get_ticket',
+      arguments: { ticket_id: scoped.ticket.id },
+    })).structuredContent as { ticket: { linked_ticket_id: string; resolution_summary: string } };
+    expect(intView.ticket.linked_ticket_id).toBe(internalBase.ticket.id);
+    expect(intView.ticket.resolution_summary).toBe('INTERNAL_FIX_SUMMARY');
+  });
 });

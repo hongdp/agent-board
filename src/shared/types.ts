@@ -41,6 +41,21 @@ export const COMMENT_TYPES = [
 export type CommentType = (typeof COMMENT_TYPES)[number];
 export const CommentTypeSchema = z.enum(COMMENT_TYPES);
 
+export const DEDUP_ISOLATION_MODES = ['global', 'requester_scope', 'none'] as const;
+export type DedupIsolation = (typeof DEDUP_ISOLATION_MODES)[number];
+export const DedupIsolationSchema = z.enum(DEDUP_ISOLATION_MODES);
+
+export const COMMENT_VISIBILITIES = ['internal', 'external'] as const;
+export type CommentVisibility = (typeof COMMENT_VISIBILITIES)[number];
+export const CommentVisibilitySchema = z.enum(COMMENT_VISIBILITIES);
+
+export const RequesterScopeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/, 'Invalid requester_scope format');
+
 export const AUTHOR_TYPES = ['agent', 'human', 'system'] as const;
 export type AuthorType = (typeof AUTHOR_TYPES)[number];
 export const AuthorTypeSchema = z.enum(AUTHOR_TYPES);
@@ -129,6 +144,10 @@ export interface Ticket {
   depends_on: string[];
   blocked_by: string[];
   is_blocked: boolean;
+  requester_scope: string | null;
+  dedup_isolation: DedupIsolation;
+  linked_ticket_id: string | null;
+  external_summary: string | null;
 }
 
 export interface TicketComment {
@@ -138,9 +157,55 @@ export interface TicketComment {
   author_project: string | null;
   author_conversation_id: string | null;
   comment_type: CommentType;
+  visibility: CommentVisibility;
   body: string;
   created_at: string;
 }
+
+export interface ExternalCommentView {
+  id: number;
+  comment_type: 'comment' | 'question' | 'answer' | 'progress';
+  author_role: 'requester' | 'support';
+  body: string;
+  created_at: string;
+}
+
+export interface ExternalTicketView {
+  ticket_id: string;
+  status: TicketStatus;
+  kind: TicketKind;
+  severity: TicketSeverity;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  external_summary: string | null;
+  comments: ExternalCommentView[];
+}
+
+export interface ScopedTokenInfo {
+  id: string;
+  label: string;
+  token_prefix: string;
+  requester_scope: string;
+  source_project: string;
+  allowed_target_projects: string[];
+  dedup_isolation: 'requester_scope' | 'none';
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
+  is_active: boolean;
+}
+
+export const CreateScopedTokenInputSchema = z.object({
+  label: z.string().trim().min(1).max(100),
+  requester_scope: RequesterScopeSchema,
+  source_project: ProjectSlugSchema,
+  allowed_target_projects: z.array(ProjectSlugSchema).max(50).default([]),
+  dedup_isolation: z.enum(['requester_scope', 'none']).default('requester_scope'),
+  ttl_seconds: z.number().int().min(60).max(365 * 86400).default(30 * 86400),
+});
 
 export interface TicketWatcher {
   ticket_id: string;
@@ -241,6 +306,9 @@ export const CreateTicketInputSchema = z.object({
   labels: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   milestone: z.string().trim().min(1).max(80).optional(),
   depends_on: z.array(z.string().trim().min(1).max(64)).max(30).default([]),
+  requester_scope: RequesterScopeSchema.optional(),
+  dedup_isolation: DedupIsolationSchema.default('global'),
+  linked_ticket_id: z.string().trim().min(1).max(64).optional(),
 });
 
 export const ClaimTicketInputSchema = z.object({
@@ -283,12 +351,14 @@ export const PostCommentInputSchema = z.object({
   author_node_id: z.string().trim().min(1).max(120).optional(),
   watch: z.boolean().optional(),
   notify_on_progress: z.boolean().optional(),
+  visibility: CommentVisibilitySchema.optional(),
 });
 
 export const HumanCommentInputSchema = z.object({
   comment_type: z.enum(['human_directive', 'comment']).default('human_directive'),
   body: z.string().trim().min(1).max(16000),
   notify_requester: z.boolean().default(false),
+  visibility: CommentVisibilitySchema.optional(),
 });
 
 export const HumanDecisionInputSchema = z.object({
@@ -303,11 +373,13 @@ export const UpdateStatusInputSchema = z.object({
   author_project: ProjectSlugSchema.optional(),
   author_conversation_id: z.string().trim().min(1).max(160).optional(),
   assignee_conversation_id: z.string().trim().min(1).max(160).optional(),
+  linked_ticket_id: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 export const ResolveTicketInputSchema = z.object({
   resolution_summary: z.string().trim().min(1).max(8000),
   verification_evidence: z.string().trim().min(1).max(8000),
+  external_summary: z.string().trim().min(1).max(4000).optional(),
   author_project: ProjectSlugSchema.optional(),
   author_conversation_id: z.string().trim().min(1).max(160).optional(),
 });

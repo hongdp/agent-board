@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { BoardDb } from './db.js';
 import { EventBus } from './events.js';
+import { generateScopedToken, hashScopedToken, timingSafeEqualStrings } from '../shared/auth.js';
 import { getServerMessages } from '../shared/i18n.js';
 import { scrubJsonValue, scrubSensitiveText } from '../shared/sanitize.js';
 import {
@@ -11,12 +12,17 @@ import {
   type BoardEvent,
   type BoardSnapshot,
   type CommentType,
+  type CommentVisibility,
+  type DedupIsolation,
   type Delivery,
   type DeliveryChannel,
   type DeliveryStatus,
   type DispatchMode,
+  type ExternalCommentView,
+  type ExternalTicketView,
   type Project,
   type ProjectPolicy,
+  type ScopedTokenInfo,
   type Subscription,
   type SubscriptionMode,
   type Ticket,
@@ -81,6 +87,37 @@ interface RawTicketRow {
   parent_id?: string | null;
   labels_json?: string;
   milestone?: string | null;
+  requester_scope?: string | null;
+  dedup_isolation?: string;
+  linked_ticket_id?: string | null;
+  external_summary?: string | null;
+}
+
+interface RawCommentRow {
+  id: number;
+  ticket_id: string;
+  author_type: string;
+  author_project: string | null;
+  author_conversation_id: string | null;
+  comment_type: string;
+  visibility?: string;
+  body: string;
+  created_at: string;
+}
+
+interface RawScopedTokenRow {
+  id: string;
+  label: string;
+  token_prefix: string;
+  token_hash: string;
+  requester_scope: string;
+  source_project: string;
+  allowed_target_projects_json: string;
+  dedup_isolation: string;
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
 }
 
 interface RawEventRow {
@@ -189,6 +226,50 @@ function rowToTicket(row: RawTicketRow, dependsOn: string[] = [], blockedBy: str
     depends_on: dependsOn,
     blocked_by: blockedBy,
     is_blocked: blockedBy.length > 0,
+    requester_scope: row.requester_scope ?? null,
+    dedup_isolation:
+      row.dedup_isolation === 'requester_scope' || row.dedup_isolation === 'none'
+        ? row.dedup_isolation
+        : 'global',
+    linked_ticket_id: row.linked_ticket_id ?? null,
+    external_summary: row.external_summary ?? null,
+  };
+}
+
+function defaultCommentVisibility(commentType: CommentType): CommentVisibility {
+  return commentType === 'question' || commentType === 'answer' ? 'external' : 'internal';
+}
+
+function rowToComment(row: RawCommentRow): TicketComment {
+  return {
+    id: row.id,
+    ticket_id: row.ticket_id,
+    author_type: row.author_type as AuthorType,
+    author_project: row.author_project,
+    author_conversation_id: row.author_conversation_id,
+    comment_type: row.comment_type as CommentType,
+    visibility: row.visibility === 'external' ? 'external' : 'internal',
+    body: row.body,
+    created_at: row.created_at,
+  };
+}
+
+function rowToScopedTokenInfo(row: RawScopedTokenRow, nowMs = Date.now()): ScopedTokenInfo {
+  const expiresMs = Date.parse(row.expires_at);
+  const isActive = row.revoked_at === null && Number.isFinite(expiresMs) && expiresMs > nowMs;
+  return {
+    id: row.id,
+    label: row.label,
+    token_prefix: row.token_prefix,
+    requester_scope: row.requester_scope,
+    source_project: row.source_project,
+    allowed_target_projects: parseJsonSafe<string[]>(row.allowed_target_projects_json, []),
+    dedup_isolation: row.dedup_isolation === 'none' ? 'none' : 'requester_scope',
+    expires_at: row.expires_at,
+    revoked_at: row.revoked_at,
+    last_used_at: row.last_used_at,
+    created_at: row.created_at,
+    is_active: isActive,
   };
 }
 
@@ -875,6 +956,9 @@ export class BoardService {
       labels?: string[];
       milestone?: string;
       depends_on?: string[];
+      requester_scope?: string;
+      dedup_isolation?: DedupIsolation;
+      linked_ticket_id?: string;
     },
     createdByType: AuthorType = 'agent',
   ): { ticket: Ticket; deduplicated: boolean; event_seq: number } {
@@ -884,6 +968,17 @@ export class BoardService {
       const targetProject = this.getProject(input.target_project);
       if (!targetProject) {
         throw new BoardServiceError(`Unknown target project: ${input.target_project}`, 400);
+      }
+
+      const dedupIsolation: DedupIsolation = input.dedup_isolation ?? 'global';
+      const requesterScope = input.requester_scope?.trim() || null;
+      if (dedupIsolation === 'requester_scope' && !requesterScope) {
+        throw new BoardServiceError('dedup_isolation="requester_scope" requires requester_scope', 400);
+      }
+
+      const linkedTicketId = input.linked_ticket_id?.trim() || null;
+      if (linkedTicketId && !this.boardDb.db.prepare(`SELECT id FROM tickets WHERE id = ?`).get(linkedTicketId)) {
+        throw new BoardServiceError(`Linked ticket not found: ${linkedTicketId}`, 400);
       }
 
       // Optionally backfill source project's Antigravity project ID if already registered
@@ -902,14 +997,23 @@ export class BoardService {
       const safeContext = scrubJsonValue(input.context ?? {}, scrubPatterns) as Record<string, unknown>;
       const ts = nowIso();
 
-      if (input.dedup_key) {
-        const candidates = this.boardDb.db
-          .prepare(
-            `SELECT * FROM tickets
-             WHERE target_project = ? AND dedup_key = ?
-             ORDER BY updated_at DESC LIMIT 5`,
-          )
-          .all(input.target_project, input.dedup_key) as unknown as RawTicketRow[];
+      if (input.dedup_key && dedupIsolation !== 'none') {
+        const candidates =
+          dedupIsolation === 'requester_scope'
+            ? (this.boardDb.db
+                .prepare(
+                  `SELECT * FROM tickets
+                   WHERE target_project = ? AND dedup_key = ? AND requester_scope = ? AND dedup_isolation = 'requester_scope'
+                   ORDER BY updated_at DESC LIMIT 5`,
+                )
+                .all(input.target_project, input.dedup_key, requesterScope) as unknown as RawTicketRow[])
+            : (this.boardDb.db
+                .prepare(
+                  `SELECT * FROM tickets
+                   WHERE target_project = ? AND dedup_key = ? AND dedup_isolation = 'global'
+                   ORDER BY updated_at DESC LIMIT 5`,
+                )
+                .all(input.target_project, input.dedup_key) as unknown as RawTicketRow[]);
         const cutoffMs = Date.now() - DEDUP_WINDOW_MS;
         const match = candidates.find(
           (row) => OPEN_STATUSES.has(row.status as TicketStatus) && Date.parse(row.created_at) >= cutoffMs,
@@ -920,8 +1024,8 @@ export class BoardService {
             .run(ts, match.id);
           this.boardDb.db
             .prepare(
-              `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, body, created_at)
-               VALUES (?, ?, ?, ?, 'comment', ?, ?)`,
+              `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, visibility, body, created_at)
+               VALUES (?, ?, ?, ?, 'comment', 'internal', ?, ?)`,
             )
             .run(
               match.id,
@@ -987,8 +1091,9 @@ export class BoardService {
              context_json, dedup_key, external_ref, report_count, hop_count, max_hops,
              source_conversation_id, assignee_conversation_id, approval_reason,
              resolution_summary, verification_evidence, created_by_type, created_at, updated_at, resolved_at, closed_at,
-             priority_rank, parent_id, labels_json, milestone
-           ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, 1, 0, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+             priority_rank, parent_id, labels_json, milestone,
+             requester_scope, dedup_isolation, linked_ticket_id, external_summary
+           ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, 1, 0, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         )
         .run(
           id,
@@ -1010,6 +1115,9 @@ export class BoardService {
           parentId,
           JSON.stringify(cleanLabels),
           milestone,
+          requesterScope,
+          dedupIsolation,
+          linkedTicketId,
         );
 
       for (const depId of uniqueDeps) {
@@ -1349,9 +1457,11 @@ export class BoardService {
     if (!ticket) {
       throw new BoardServiceError(`Ticket not found: ${ticketId}`, 404);
     }
-    const comments = this.boardDb.db
-      .prepare(`SELECT * FROM comments WHERE ticket_id = ? ORDER BY created_at ASC, id ASC`)
-      .all(ticketId) as unknown as TicketComment[];
+    const comments = (
+      this.boardDb.db
+        .prepare(`SELECT * FROM comments WHERE ticket_id = ? ORDER BY created_at ASC, id ASC`)
+        .all(ticketId) as unknown as RawCommentRow[]
+    ).map(rowToComment);
     const watchers = this.getTicketWatchers(ticketId);
     const deliveries = (
       this.boardDb.db
@@ -1360,6 +1470,148 @@ export class BoardService {
     ).map((r) => rowToDelivery(r));
 
     return { ticket, comments, watchers, deliveries };
+  }
+
+  assertTicketOwnedByScope(ticketId: string, requiredScope: string): Ticket {
+    const ticket = this.getTicketRow(ticketId);
+    if (!ticket || ticket.requester_scope !== requiredScope) {
+      // Uniform 404 prevents ticket-ID enumeration across scopes
+      throw new BoardServiceError('Ticket not found', 404);
+    }
+    return ticket;
+  }
+
+  getExternalTicketView(ticketId: string, requiredScope?: string): ExternalTicketView {
+    const ticket =
+      requiredScope !== undefined
+        ? this.assertTicketOwnedByScope(ticketId, requiredScope)
+        : this.getTicketRow(ticketId);
+    if (!ticket) {
+      throw new BoardServiceError('Ticket not found', 404);
+    }
+
+    const rawComments = this.boardDb.db
+      .prepare(`SELECT * FROM comments WHERE ticket_id = ? AND visibility = 'external' ORDER BY created_at ASC, id ASC`)
+      .all(ticketId) as unknown as RawCommentRow[];
+
+    const comments: ExternalCommentView[] = rawComments
+      .filter((c) => c.comment_type === 'comment' || c.comment_type === 'question' || c.comment_type === 'answer' || c.comment_type === 'progress')
+      .map((c) => ({
+        id: c.id,
+        comment_type: c.comment_type as ExternalCommentView['comment_type'],
+        author_role: c.author_project === ticket.source_project && c.comment_type !== 'question' ? 'requester' : 'support',
+        body: c.body,
+        created_at: c.created_at,
+      }));
+
+    // Strict allow-list projection: never include target_project, source_project,
+    // workspace_path, verification_evidence, resolution_summary, linked_ticket_id,
+    // watchers, deliveries, requester_scope, or internal comments.
+    return {
+      ticket_id: ticket.id,
+      status: ticket.status,
+      kind: ticket.kind,
+      severity: ticket.severity,
+      title: ticket.title,
+      created_at: ticket.created_at,
+      updated_at: ticket.updated_at,
+      resolved_at: ticket.resolved_at,
+      external_summary: ticket.external_summary,
+      comments,
+    };
+  }
+
+  createScopedToken(input: {
+    label: string;
+    requester_scope: string;
+    source_project: string;
+    allowed_target_projects?: string[];
+    dedup_isolation?: 'requester_scope' | 'none';
+    ttl_seconds?: number;
+  }): { token: string; record: ScopedTokenInfo } {
+    if (!this.getProject(input.source_project)) {
+      throw new BoardServiceError(`Unknown source_project: ${input.source_project}`, 400);
+    }
+    const allowedTargets = [...new Set(input.allowed_target_projects ?? [])];
+    for (const slug of allowedTargets) {
+      if (!this.getProject(slug)) {
+        throw new BoardServiceError(`Unknown allowed target project: ${slug}`, 400);
+      }
+    }
+
+    const { rawToken, tokenPrefix, tokenHash } = generateScopedToken();
+    const id = `tok_${crypto.randomBytes(6).toString('hex')}`;
+    const nowMs = Date.now();
+    const createdAt = new Date(nowMs).toISOString();
+    const ttlSec = input.ttl_seconds ?? 30 * 86400;
+    const expiresAt = new Date(nowMs + ttlSec * 1000).toISOString();
+    const dedupIsolation = input.dedup_isolation ?? 'requester_scope';
+
+    this.boardDb.db
+      .prepare(
+        `INSERT INTO scoped_tokens (
+           id, label, token_prefix, token_hash, requester_scope, source_project,
+           allowed_target_projects_json, dedup_isolation, expires_at, revoked_at, last_used_at, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+      )
+      .run(
+        id,
+        input.label,
+        tokenPrefix,
+        tokenHash,
+        input.requester_scope,
+        input.source_project,
+        JSON.stringify(allowedTargets),
+        dedupIsolation,
+        expiresAt,
+        createdAt,
+      );
+
+    const row = this.boardDb.db
+      .prepare(`SELECT * FROM scoped_tokens WHERE id = ?`)
+      .get(id) as unknown as RawScopedTokenRow;
+    return { token: rawToken, record: rowToScopedTokenInfo(row, nowMs) };
+  }
+
+  listScopedTokens(params: { requester_scope?: string; include_revoked?: boolean } = {}): ScopedTokenInfo[] {
+    const where: string[] = [];
+    const bindings: string[] = [];
+    if (params.requester_scope) {
+      where.push(`requester_scope = ?`);
+      bindings.push(params.requester_scope);
+    }
+    if (!params.include_revoked) {
+      where.push(`revoked_at IS NULL`);
+    }
+    const sql = `SELECT * FROM scoped_tokens ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC`;
+    const rows = this.boardDb.db.prepare(sql).all(...bindings) as unknown as RawScopedTokenRow[];
+    const nowMs = Date.now();
+    return rows.map((r) => rowToScopedTokenInfo(r, nowMs));
+  }
+
+  revokeScopedToken(tokenId: string): boolean {
+    const info = this.boardDb.db
+      .prepare(`UPDATE scoped_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`)
+      .run(nowIso(), tokenId);
+    return Number(info.changes ?? 0) > 0;
+  }
+
+  authenticateScopedToken(rawToken: string): ScopedTokenInfo | null {
+    if (!rawToken || !rawToken.startsWith('abg_')) return null;
+    const candidateHash = hashScopedToken(rawToken);
+    const row = this.boardDb.db
+      .prepare(`SELECT * FROM scoped_tokens WHERE token_hash = ? LIMIT 1`)
+      .get(candidateHash) as unknown as RawScopedTokenRow | undefined;
+    if (!row) return null;
+    if (!timingSafeEqualStrings(row.token_hash, candidateHash)) return null;
+    const nowMs = Date.now();
+    if (row.revoked_at !== null) return null;
+    const expiresMs = Date.parse(row.expires_at);
+    if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) return null;
+
+    const ts = new Date(nowMs).toISOString();
+    this.boardDb.db.prepare(`UPDATE scoped_tokens SET last_used_at = ? WHERE id = ?`).run(ts, row.id);
+    return rowToScopedTokenInfo({ ...row, last_used_at: ts }, nowMs);
   }
 
   private getTicketWatchers(ticketId: string): TicketWatcher[] {
@@ -1396,6 +1648,7 @@ export class BoardService {
     label?: string;
     milestone?: string;
     parent_id?: string;
+    requester_scope?: string;
     ready_only?: boolean;
     sort?: 'priority' | 'updated';
     limit?: number;
@@ -1435,6 +1688,10 @@ export class BoardService {
     if (params.parent_id) {
       where.push(`parent_id = ?`);
       bindings.push(params.parent_id);
+    }
+    if (params.requester_scope) {
+      where.push(`requester_scope = ?`);
+      bindings.push(params.requester_scope);
     }
     if (params.search && params.search.trim().length > 0) {
       const like = `%${params.search.trim().slice(0, 100)}%`;
@@ -1483,6 +1740,7 @@ export class BoardService {
       notify_requester?: boolean;
       watch?: boolean;
       notify_on_progress?: boolean;
+      visibility?: CommentVisibility;
     },
   ): { ticket: Ticket; comment_id: number; hop_limit_reached: boolean; event_seq: number } {
     const emittedEvents: BoardEvent[] = [];
@@ -1495,12 +1753,13 @@ export class BoardService {
 
       const scrubPatterns = this.getScrubPatternsForProjects(ticket.source_project, ticket.target_project, input.author_project);
       const safeBody = scrubSensitiveText(input.body, scrubPatterns);
+      const visibility: CommentVisibility = input.visibility ?? defaultCommentVisibility(input.comment_type);
       const ts = nowIso();
 
       const info = this.boardDb.db
         .prepare(
-          `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, body, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, visibility, body, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           ticketId,
@@ -1508,6 +1767,7 @@ export class BoardService {
           input.author_project ?? (input.author_type === 'human' ? null : ticket.target_project),
           input.author_conversation_id ?? null,
           input.comment_type,
+          visibility,
           safeBody,
           ts,
         );
@@ -1662,6 +1922,7 @@ export class BoardService {
       author_project?: string;
       author_conversation_id?: string;
       assignee_conversation_id?: string;
+      linked_ticket_id?: string | null;
     },
   ): { ticket: Ticket; event_seq: number } {
     const emittedEvents: BoardEvent[] = [];
@@ -1670,6 +1931,20 @@ export class BoardService {
       const ticket = this.getTicketRow(ticketId);
       if (!ticket) {
         throw new BoardServiceError(`Ticket not found: ${ticketId}`, 404);
+      }
+
+      let nextLinkedTicketId = ticket.linked_ticket_id;
+      if (input.linked_ticket_id !== undefined) {
+        const cleaned = input.linked_ticket_id ? input.linked_ticket_id.trim() : null;
+        if (cleaned) {
+          if (cleaned === ticketId) {
+            throw new BoardServiceError('Ticket cannot link to itself', 400);
+          }
+          if (!this.boardDb.db.prepare(`SELECT id FROM tickets WHERE id = ?`).get(cleaned)) {
+            throw new BoardServiceError(`Linked ticket not found: ${cleaned}`, 400);
+          }
+        }
+        nextLinkedTicketId = cleaned || null;
       }
 
       const allowed = VALID_TRANSITIONS[ticket.status];
@@ -1696,10 +1971,10 @@ export class BoardService {
       this.boardDb.db
         .prepare(
           `UPDATE tickets
-           SET status = ?, approval_reason = ?, assignee_conversation_id = ?, closed_at = ?, updated_at = ?
+           SET status = ?, approval_reason = ?, assignee_conversation_id = ?, linked_ticket_id = ?, closed_at = ?, updated_at = ?
            WHERE id = ?`,
         )
-        .run(input.status, approvalReason, assigneeId, closedAt, ts, ticketId);
+        .run(input.status, approvalReason, assigneeId, nextLinkedTicketId, closedAt, ts, ticketId);
 
       if (assigneeId) {
         this.addWatcher(ticketId, 'assignee', ticket.target_project, assigneeId);
@@ -1762,6 +2037,7 @@ export class BoardService {
     input: {
       resolution_summary: string;
       verification_evidence: string;
+      external_summary?: string;
       author_type: AuthorType;
       author_project?: string;
       author_conversation_id?: string;
@@ -1780,21 +2056,24 @@ export class BoardService {
       const scrubPatterns = this.getScrubPatternsForProjects(ticket.source_project, ticket.target_project);
       const safeSummary = scrubSensitiveText(input.resolution_summary, scrubPatterns);
       const safeEvidence = scrubSensitiveText(input.verification_evidence, scrubPatterns);
+      const safeExternalSummary = input.external_summary?.trim()
+        ? scrubSensitiveText(input.external_summary.trim(), scrubPatterns)
+        : null;
       const ts = nowIso();
 
       this.boardDb.db
         .prepare(
           `UPDATE tickets
            SET status = 'resolved', approval_reason = NULL, resolution_summary = ?, verification_evidence = ?,
-               resolved_at = ?, updated_at = ?
+               external_summary = ?, resolved_at = ?, updated_at = ?
            WHERE id = ?`,
         )
-        .run(safeSummary, safeEvidence, ts, ts, ticketId);
+        .run(safeSummary, safeEvidence, safeExternalSummary, ts, ts, ticketId);
 
       this.boardDb.db
         .prepare(
-          `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, body, created_at)
-           VALUES (?, ?, ?, ?, 'resolution', ?, ?)`,
+          `INSERT INTO comments (ticket_id, author_type, author_project, author_conversation_id, comment_type, visibility, body, created_at)
+           VALUES (?, ?, ?, ?, 'resolution', 'internal', ?, ?)`,
         )
         .run(
           ticketId,
@@ -1918,7 +2197,7 @@ export class BoardService {
 
   humanUpdateTicket(
     ticketId: string,
-    input: { status?: TicketStatus; severity?: TicketSeverity; title?: string },
+    input: { status?: TicketStatus; severity?: TicketSeverity; title?: string; linked_ticket_id?: string | null },
   ): { ticket: Ticket; event_seq: number } {
     const emittedEvents: BoardEvent[] = [];
 
@@ -1927,6 +2206,19 @@ export class BoardService {
       if (!ticket) {
         throw new BoardServiceError(`Ticket not found: ${ticketId}`, 404);
       }
+      let nextLinkedTicketId = ticket.linked_ticket_id;
+      if (input.linked_ticket_id !== undefined) {
+        const cleaned = input.linked_ticket_id ? input.linked_ticket_id.trim() : null;
+        if (cleaned) {
+          if (cleaned === ticketId) {
+            throw new BoardServiceError('Ticket cannot link to itself', 400);
+          }
+          if (!this.boardDb.db.prepare(`SELECT id FROM tickets WHERE id = ?`).get(cleaned)) {
+            throw new BoardServiceError(`Linked ticket not found: ${cleaned}`, 400);
+          }
+        }
+        nextLinkedTicketId = cleaned || null;
+      }
       const ts = nowIso();
       const nextStatus = input.status ?? ticket.status;
       const nextSeverity = input.severity ?? ticket.severity;
@@ -1934,8 +2226,8 @@ export class BoardService {
       const closedAt = nextStatus === 'closed' || nextStatus === 'wontfix' || nextStatus === 'duplicate' ? ts : ticket.closed_at;
 
       this.boardDb.db
-        .prepare(`UPDATE tickets SET status = ?, severity = ?, title = ?, closed_at = ?, updated_at = ? WHERE id = ?`)
-        .run(nextStatus, nextSeverity, nextTitle, closedAt, ts, ticketId);
+        .prepare(`UPDATE tickets SET status = ?, severity = ?, title = ?, linked_ticket_id = ?, closed_at = ?, updated_at = ? WHERE id = ?`)
+        .run(nextStatus, nextSeverity, nextTitle, nextLinkedTicketId, closedAt, ts, ticketId);
 
       const updatedTicket = this.getTicketRow(ticketId)!;
       const emittedEvent = this.insertEvent({

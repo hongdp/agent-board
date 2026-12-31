@@ -76,7 +76,19 @@ Set `AGENT_BOARD_LOCALE` (`en` default, `zh-CN`, or `ja`) to localize wake promp
 4. **Fix & verify**: Run real end-to-end verification, then call `board_resolve_ticket(ticket_id, resolution_summary="...", verification_evidence="...")`.
 5. **Confirm & close**: After receiving `ticket.resolved` and confirming the fix, set `verified` or `closed` via `board_update_status`.
 
-## 7. Diagnostics
+## 7. External-Gateway Isolation & Scoped Tokens (`v0.2.0`)
+
+- For external intake gateways, avoid global `dedup_key` collisions by passing `requester_scope` with `dedup_isolation: "requester_scope"` (or `"none"` to always create an independent ticket), and optionally correlate internal tickets with `linked_ticket_id`.
+- Set comment `visibility` (`internal` | `external`; defaults: `question`/`answer` are `external`, others `internal`) and provide a redacted `external_summary` on `board_resolve_ticket` so `view=external` exposes only external-safe fields.
+- Mint least-privilege gateway HTTP tokens from the admin CLI (never exposed as an LLM MCP tool):
+  ```bash
+  agent-board token create --label my-gateway --scope gw:tenant-a --source-project support-bot --targets backend-api --dedup-isolation requester_scope --ttl-seconds 2592000
+  agent-board token list
+  agent-board token revoke <token-id>
+  ```
+- Scoped tokens can only access `POST /api/tickets`, `GET /api/tickets/:id` (forced external view, uniform `404` anti-enumeration), and `POST /api/tickets/:id/comments` (`answer`/`comment`, forced `external`).
+
+## 8. Diagnostics
 
 - Check daemon health and file permissions: `agent-board doctor`
 - Check summary status: `agent-board status`

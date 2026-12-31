@@ -73,12 +73,34 @@ export function loadOrCreateToken(options: LoadTokenOptions = {}): string {
   return generated;
 }
 
-export function verifyBearerHeader(authHeader: string | undefined, expectedToken: string): boolean {
-  if (!authHeader || typeof authHeader !== 'string') return false;
+export function extractBearerToken(authHeader: string | undefined): string | null {
+  if (!authHeader || typeof authHeader !== 'string') return null;
   const match = /^Bearer\s+(\S+)$/.exec(authHeader.trim());
-  if (!match) return false;
-  const provided = Buffer.from(match[1], 'utf-8');
-  const expected = Buffer.from(expectedToken, 'utf-8');
-  if (provided.length !== expected.length) return false;
-  return crypto.timingSafeEqual(provided, expected);
+  return match ? match[1] : null;
+}
+
+export function timingSafeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf-8');
+  const bufB = Buffer.from(b, 'utf-8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function hashScopedToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken, 'utf-8').digest('hex');
+}
+
+export function generateScopedToken(): { rawToken: string; tokenPrefix: string; tokenHash: string } {
+  const rawToken = `abg_${crypto.randomBytes(32).toString('hex')}`;
+  return {
+    rawToken,
+    tokenPrefix: rawToken.slice(0, 12),
+    tokenHash: hashScopedToken(rawToken),
+  };
+}
+
+export function verifyBearerHeader(authHeader: string | undefined, expectedToken: string): boolean {
+  const provided = extractBearerToken(authHeader);
+  if (!provided) return false;
+  return timingSafeEqualStrings(provided, expectedToken);
 }

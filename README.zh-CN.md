@@ -69,6 +69,7 @@ flowchart LR
 - **多语言国际化（`i18n`）**：默认英文优先，内置 **English（`en`）**、**简体中文（`zh-CN`）** 与 **日本語（`ja`）**。前端按 `?lang=` → 宿主 locale → 浏览器语言自动识别并支持即时切换；后端唤醒提示、Hook 注入与系统评论可通过 `AGENT_BOARD_LOCALE=zh-CN` 或 `ja` 切换。
 - **跨项目优先级队列与 `depends_on` 自动解锁**：按“未阻塞优先 → `P0`–`P3` → `priority_rank` 降序 → `created_at` 升序”排序，支持 `parent_id`、`labels`、`milestone`、原子 `claim` / `claim-next` / `release` 及跨项目依赖 DAG（含环检测）。前置工单完成（`resolved`/`verified`/`closed`）后自动清除 `blocked_by`、发射 `ticket.unblocked` 并向目标项目投递唤醒。
 - **桌面端 ↔ 服务端 SSH 隧道与 `node_id` 多机路由**：项目、订阅、关注者与投递均记录 `node_id`（默认取 `AGENT_BOARD_NODE_ID` 或主机名）。各机器 Sidecar 仅消费匹配自身 `node_id`（或兼容旧数据 `null`）的投递，守护进程始终严格绑定 `127.0.0.1:8788` 并经 SSH 隧道互通。
+- **外部网关作用域隔离与受限 Token（`v0.2.0`）**：支持可选 `requester_scope` + `dedup_isolation`（`global` | `requester_scope` | `none`）、内部关联 `linked_ticket_id`、评论 `visibility`（`internal` | `external`）、脱敏 `external_summary` 与白名单 `view=external` 视图，以及 SHA-256 哈希存储的最小权限 `abg_*` 网关 Token（仅限 3 个外部端点，统一 `404` 防枚举，通过 `agent-board token` 或管理员 `POST /api/tokens` 管理）。
 - **`<untrusted_ticket_payload>` 防火墙与正则脱敏**：所有跨项目唤醒正文的标题、描述、评论预览、审批原因与结论均包裹在 `<untrusted_ticket_payload>` 中并转义内部同名标签，提示 Agent 仅作不可信数据参考。内置规则与项目级 `policy.scrub_patterns` 会在落库与派发前自动脱敏凭据及敏感 JSON 字段。
 
 ## 界面预览

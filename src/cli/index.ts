@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDataDir, resolveNodeId, resolveTokenPath } from '../shared/auth.js';
 import { BoardClient } from '../shared/client.js';
-import type { DispatchMode, TicketKind, TicketSeverity } from '../shared/types.js';
+import type { CommentVisibility, DedupIsolation, DispatchMode, TicketKind, TicketSeverity } from '../shared/types.js';
 
 function parseFlags(argv: string[]): { positional: string[]; flags: Map<string, string | boolean> } {
   const positional: string[] = [];
@@ -63,8 +63,13 @@ Commands:
   claim             <ticket-id> [--conversation-id <id>] [--project <slug>]
   release           <ticket-id> [--conversation-id <id>] [--reason <text>]
   dep               <ticket-id> [--add T-1,T-2] [--remove T-3]
-  create            --from <slug> --to <slug> --title <text> --desc <text> [--kind bug|feature|question|ops] [--severity P0..P3] [--rank <n>] [--parent <id>] [--labels a,b] [--milestone <m>] [--depends-on T-1,T-2] [--dedup <key>] [--progress]
-  comment           <ticket-id> --type comment|question|answer|progress|me_too --body <text> [--project <slug>] [--watch] [--progress]
+  create            --from <slug> --to <slug> --title <text> --desc <text> [--kind bug|feature|question|ops] [--severity P0..P3] [--rank <n>] [--parent <id>] [--labels a,b] [--milestone <m>] [--depends-on T-1,T-2] [--dedup <key>] [--requester-scope <scope>] [--dedup-isolation global|requester_scope|none] [--linked-ticket <id>] [--progress]
+  get               <ticket-id> [--view internal|external]
+  comment           <ticket-id> --type comment|question|answer|progress|me_too --body <text> [--project <slug>] [--visibility internal|external] [--watch] [--progress]
+  resolve           <ticket-id> --summary <text> --evidence <text> [--external-summary <text>] [--project <slug>] [--conversation-id <id>]
+  token             create --label <name> --scope <requester_scope> --source-project <slug> [--targets a,b] [--dedup-isolation requester_scope|none] [--ttl-seconds <n>]
+                    list [--scope <requester_scope>] [--include-revoked]
+                    revoke <token-id>
   ack               <delivery-id> [--conversation-id <id>]
   seed-projects
   status
@@ -298,9 +303,79 @@ async function main() {
         labels: splitCsv(getStr(flags, 'labels')),
         milestone: getStr(flags, 'milestone'),
         depends_on: splitCsv(getStr(flags, 'depends-on')),
+        requester_scope: getStr(flags, 'requester-scope'),
+        dedup_isolation: getStr(flags, 'dedup-isolation') as DedupIsolation | undefined,
+        linked_ticket_id: getStr(flags, 'linked-ticket'),
       });
       printJson(res);
       return;
+    }
+
+    case 'get': {
+      const ticketId = positional[0];
+      if (!ticketId) throw new Error('get requires <ticket-id>');
+      const view = getStr(flags, 'view') === 'external' ? 'external' : 'internal';
+      const res = await client.getTicket(ticketId, view);
+      printJson(res);
+      return;
+    }
+
+    case 'resolve': {
+      const ticketId = positional[0];
+      const summary = getStr(flags, 'summary');
+      const evidence = getStr(flags, 'evidence');
+      if (!ticketId || !summary || !evidence) {
+        throw new Error('resolve requires <ticket-id>, --summary, and --evidence');
+      }
+      const res = await client.resolveTicket(ticketId, {
+        resolution_summary: summary,
+        verification_evidence: evidence,
+        external_summary: getStr(flags, 'external-summary'),
+        author_project: getStr(flags, 'project'),
+        author_conversation_id: getStr(flags, 'conversation-id') ?? process.env.ANTIGRAVITY_CONVERSATION_ID,
+      });
+      printJson(res);
+      return;
+    }
+
+    case 'token': {
+      const sub = positional[0];
+      if (sub === 'create') {
+        const label = getStr(flags, 'label');
+        const scope = getStr(flags, 'scope');
+        const sourceProject = getStr(flags, 'source-project');
+        if (!label || !scope || !sourceProject) {
+          throw new Error('token create requires --label, --scope, and --source-project');
+        }
+        const splitCsv = (raw?: string) => (raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : []);
+        const ttlRaw = getStr(flags, 'ttl-seconds');
+        const res = await client.createScopedToken({
+          label,
+          requester_scope: scope,
+          source_project: sourceProject,
+          allowed_target_projects: splitCsv(getStr(flags, 'targets')),
+          dedup_isolation: (getStr(flags, 'dedup-isolation') as 'requester_scope' | 'none' | undefined) ?? 'requester_scope',
+          ttl_seconds: ttlRaw ? Number(ttlRaw) : undefined,
+        });
+        printJson(res);
+        return;
+      }
+      if (sub === 'list') {
+        const res = await client.listScopedTokens({
+          requester_scope: getStr(flags, 'scope'),
+          include_revoked: flags.get('include-revoked') === true,
+        });
+        printJson(res.tokens);
+        return;
+      }
+      if (sub === 'revoke') {
+        const tokenId = positional[1];
+        if (!tokenId) throw new Error('token revoke requires <token-id>');
+        const res = await client.revokeScopedToken(tokenId);
+        printJson(res);
+        return;
+      }
+      throw new Error('token subcommand must be create, list, or revoke');
     }
 
     case 'comment': {
@@ -325,6 +400,7 @@ async function main() {
         author_node_id: getStr(flags, 'node-id') ?? resolveNodeId(),
         watch: watchFlag,
         notify_on_progress: progressFlag,
+        visibility: getStr(flags, 'visibility') as CommentVisibility | undefined,
       });
       printJson(res);
       return;

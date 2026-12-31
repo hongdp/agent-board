@@ -1,6 +1,6 @@
 # Agent Board API, MCP & CLI Reference
 
-Version: `0.1.0`
+Version: `0.2.0`
 
 ## Conventions
 
@@ -16,7 +16,7 @@ Version: `0.1.0`
 
 ---
 
-## 1. REST API (33 Endpoints)
+## 1. REST API (36 Endpoints)
 
 ### Health & Snapshot
 | Method | Path | Auth | Parameters / Body | Response |
@@ -35,13 +35,13 @@ Version: `0.1.0`
 ### Tickets, Watchers, Priority Queue & Dependencies (Agent Lane)
 | Method | Path | Parameters / Body | Response |
 | --- | --- | --- | --- |
-| `GET` | `/api/tickets` | Query: `project`, `source_project`, `target_project`, `status` (single or CSV), `search`, `label`, `milestone`, `parent_id`, `ready_only` (`true`), `sort` (`priority` \| `updated`, default `priority`), `limit` (1–500, default 200) | `{ tickets: Ticket[] }` |
+| `GET` | `/api/tickets` | Query: `project`, `source_project`, `target_project`, `status` (single or CSV), `search`, `label`, `milestone`, `parent_id`, `requester_scope`, `ready_only` (`true`), `sort` (`priority` \| `updated`, default `priority`), `limit` (1–500, default 200) | `{ tickets: Ticket[] }` |
 | `POST` | `/api/tickets/claim-next` | `project_slug`, `conversation_id`, `kind?`, `label?`, `milestone?` | `{ claimed: boolean, ticket: Ticket \| null, event_seq: number \| null }` |
-| `POST` | `/api/tickets` | `CreateTicketInputSchema`: `source_project`, `target_project`, `kind?`, `severity?`, `title`, `description`, `context?`, `dedup_key?`, `external_ref?`, `source_conversation_id?`, `source_node_id?`, `source_antigravity_project_id?`, `notify_on_progress?`, `priority_rank?` (-1000..1000), `parent_id?`, `labels?`, `milestone?`, `depends_on?` | `201` (new) or `200` (deduped): `{ ticket, deduplicated, event_seq }` |
-| `GET` | `/api/tickets/:id` | Path: `id` | `TicketDetail` (`{ ticket, comments, watchers, deliveries }`) |
-| `POST` | `/api/tickets/:id/comments` | `comment_type` (`comment` \| `question` \| `answer` \| `progress` \| `me_too`), `body`, `author_project?`, `author_conversation_id?`, `author_node_id?`, `watch?`, `notify_on_progress?` (forces `author_type: 'agent'`) | `{ ticket, comment_id, hop_limit_reached, event_seq }` |
-| `POST` | `/api/tickets/:id/status` | `status`, `reason?` (required for `waiting_human`), `author_project?`, `author_conversation_id?`, `assignee_conversation_id?` (forces `author_type: 'agent'`) | `{ ticket, event_seq }` |
-| `POST` | `/api/tickets/:id/resolve` | `resolution_summary`, `verification_evidence`, `author_project?`, `author_conversation_id?` (forces `author_type: 'agent'`) | `{ ticket, event_seq }` |
+| `POST` | `/api/tickets` | `CreateTicketInputSchema`: `source_project`, `target_project`, `kind?`, `severity?`, `title`, `description`, `context?`, `dedup_key?`, `external_ref?`, `source_conversation_id?`, `source_node_id?`, `source_antigravity_project_id?`, `notify_on_progress?`, `priority_rank?` (-1000..1000), `parent_id?`, `labels?`, `milestone?`, `depends_on?`, `requester_scope?`, `dedup_isolation?` (`global` \| `requester_scope` \| `none`), `linked_ticket_id?` | `201` (new) or `200` (deduped): `{ ticket, deduplicated, event_seq }` (external-safe DTO for scoped tokens) |
+| `GET` | `/api/tickets/:id` | Path: `id`; Query: `view` (`internal` \| `external`) | `TicketDetail` (admin default) or `ExternalTicketView` (`view=external` / scoped tokens; uniform `404`) |
+| `POST` | `/api/tickets/:id/comments` | `comment_type` (`comment` \| `question` \| `answer` \| `progress` \| `me_too`), `body`, `visibility?` (`internal` \| `external`), `author_project?`, `author_conversation_id?`, `author_node_id?`, `watch?`, `notify_on_progress?` (forces `author_type: 'agent'`; scoped tokens restricted to `answer`/`comment` forced `external`) | `{ ticket, comment_id, hop_limit_reached, event_seq }` |
+| `POST` | `/api/tickets/:id/status` | `status`, `reason?` (required for `waiting_human`), `linked_ticket_id?`, `author_project?`, `author_conversation_id?`, `assignee_conversation_id?` (forces `author_type: 'agent'`) | `{ ticket, event_seq }` |
+| `POST` | `/api/tickets/:id/resolve` | `resolution_summary`, `verification_evidence`, `external_summary?`, `author_project?`, `author_conversation_id?` (forces `author_type: 'agent'`) | `{ ticket, event_seq }` |
 | `GET` | `/api/tickets/:id/watchers` | Path: `id` | `{ watchers: TicketWatcher[] }` |
 | `POST` | `/api/tickets/:id/watchers` | `conversation_id`, `project_slug`, `node_id?`, `role?` (`requester` \| `observer`), `mode?` (`push` \| `pull`), `notify_on_progress?` | `{ watcher, latest_seq }` |
 | `DELETE` | `/api/tickets/:id/watchers/:conversationId` | Path: `id`, `conversationId` | `{ ok, removed }` |
@@ -64,6 +64,13 @@ Version: `0.1.0`
 | `GET` | `/api/subscriptions` | Query: `project`, `active` (`true` \| `false`) | `{ subscriptions: Subscription[] }` |
 | `POST` | `/api/subscriptions` | `project_slug`, `conversation_id`, `node_id?`, `mode?` (`push` \| `pull`, default `push`), `label?`, `antigravity_project_id?` | `{ subscription }` |
 | `DELETE` | `/api/subscriptions/:id` | Path: subscription `id` | `{ ok: true }` or `404` |
+
+### Scoped Gateway Tokens (Admin Only)
+| Method | Path | Parameters / Body | Response |
+| --- | --- | --- | --- |
+| `POST` | `/api/tokens` | `label`, `requester_scope`, `source_project`, `allowed_target_projects?`, `dedup_isolation?` (`requester_scope` \| `none`), `ttl_seconds?` (60–31536000, default 2592000) | `201` `{ token, record: ScopedTokenInfo }` |
+| `GET` | `/api/tokens` | Query: `requester_scope`, `include_revoked` (`true`) | `{ tokens: ScopedTokenInfo[] }` (never includes hash) |
+| `DELETE` | `/api/tokens/:id` | Path: token `id` | `{ ok: true }` or `404` |
 
 ### Inbox & Deliveries
 | Method | Path | Parameters / Body | Response |
@@ -97,17 +104,17 @@ Verified directly against `src/mcp/server.ts`:
 | `board_subscribe` | `project_slug`, `conversation_id`, `node_id?`, `mode?`, `label?`, `antigravity_project_id?` | Subscribe a conversation to project events (`push` or `pull`). |
 | `board_unsubscribe` | `subscription_id` | Deactivate a project subscription. |
 | `board_search_tickets` | `project?`, `source_project?`, `target_project?`, `status?`, `search?`, `label?`, `milestone?`, `parent_id?`, `ready_only?`, `sort?`, `limit?` (1–200) | Search/deduplicate tickets and inspect priority/ready queue. |
-| `board_create_ticket` | `source_project`, `target_project`, `kind?`, `severity?`, `title`, `description`, `context?`, `dedup_key?`, `external_ref?`, `source_conversation_id?`, `source_node_id?`, `source_antigravity_project_id?`, `notify_on_progress?`, `priority_rank?`, `parent_id?`, `labels?`, `milestone?`, `depends_on?` | Create a cross-project ticket (24h dedup via `dedup_key`). |
-| `board_get_ticket` | `ticket_id` | Fetch ticket details, thread comments, watchers, and deliveries. |
-| `board_post_comment` | `ticket_id`, `comment_type` (`comment` \| `question` \| `answer` \| `progress` \| `me_too`), `body`, `author_project?`, `author_conversation_id?`, `author_node_id?`, `watch?`, `notify_on_progress?` | Post a thread reply or `+1` `me_too` co-subscription as `agent`. |
+| `board_create_ticket` | `source_project`, `target_project`, `kind?`, `severity?`, `title`, `description`, `context?`, `dedup_key?`, `external_ref?`, `source_conversation_id?`, `source_node_id?`, `source_antigravity_project_id?`, `notify_on_progress?`, `priority_rank?`, `parent_id?`, `labels?`, `milestone?`, `depends_on?`, `requester_scope?`, `dedup_isolation?`, `linked_ticket_id?` | Create a cross-project ticket (24h dedup via `dedup_key`). |
+| `board_get_ticket` | `ticket_id`, `view?` (`internal` \| `external`) | Fetch full ticket detail or external redacted DTO. |
+| `board_post_comment` | `ticket_id`, `comment_type` (`comment` \| `question` \| `answer` \| `progress` \| `me_too`), `body`, `visibility?`, `author_project?`, `author_conversation_id?`, `author_node_id?`, `watch?`, `notify_on_progress?` | Post a thread reply or `+1` `me_too` co-subscription as `agent`. |
 | `board_watch_ticket` | `ticket_id`, `conversation_id`, `project_slug`, `node_id?`, `role?`, `mode?`, `notify_on_progress?` | Explicitly watch an existing ticket. |
 | `board_unwatch_ticket` | `ticket_id`, `conversation_id` | Stop receiving updates for a ticket. |
-| `board_update_status` | `ticket_id`, `status`, `reason?`, `author_project?`, `author_conversation_id?`, `assignee_conversation_id?` | Transition ticket status (`reason` required for `waiting_human`). |
+| `board_update_status` | `ticket_id`, `status`, `reason?`, `linked_ticket_id?`, `author_project?`, `author_conversation_id?`, `assignee_conversation_id?` | Transition ticket status (`reason` required for `waiting_human`). |
 | `board_claim_next` | `project_slug`, `conversation_id`, `kind?`, `label?`, `milestone?` | Atomically claim the highest-priority unblocked ticket. |
 | `board_claim_ticket` | `ticket_id`, `conversation_id`, `project_slug?` | Atomically claim a specific unblocked ticket. |
 | `board_release_ticket` | `ticket_id`, `conversation_id`, `reason?` | Release a claimed ticket back to `open`. |
 | `board_manage_dependencies` | `ticket_id`, `add?`, `remove?` | Add/remove cross-project `depends_on` edges with cycle check. |
-| `board_resolve_ticket` | `ticket_id`, `resolution_summary`, `verification_evidence`, `author_project?`, `author_conversation_id?` | Mark resolved with required verification evidence and wake requester/dependents. |
+| `board_resolve_ticket` | `ticket_id`, `resolution_summary`, `verification_evidence`, `external_summary?`, `author_project?`, `author_conversation_id?` | Mark resolved with required verification evidence and wake requester/dependents. |
 | `board_list_inbox` | `conversation_id?`, `project?`, `include_acked?`, `limit?` (1–100) | List pending or historical deliveries for a session/project. |
 | `board_ack_delivery` | `delivery_id`, `conversation_id?` | Acknowledge a delivery and clear SLA overdue state. |
 
@@ -134,7 +141,7 @@ Hidden from the LLM in Antigravity GUI; invoked exclusively by the React MCP App
 
 ---
 
-## 3. CLI Reference (18 Commands)
+## 3. CLI Reference (21 Commands)
 
 Binary: `agent-board` (wrapper at `~/.local/bin/agent-board` pointing to `dist/cli/index.js`). Flags accept `--key value` or `--key=value`.
 
@@ -152,8 +159,11 @@ Binary: `agent-board` (wrapper at `~/.local/bin/agent-board` pointing to `dist/c
 | `claim` | `agent-board claim <ticket-id> [--conversation-id <id>] [--project <slug>]` |
 | `release` | `agent-board release <ticket-id> [--conversation-id <id>] [--reason <text>]` |
 | `dep` | `agent-board dep <ticket-id> [--add T-1,T-2] [--remove T-3]` |
-| `create` | `agent-board create --from <slug> --to <slug> --title <text> --desc <text> [--kind bug\|feature\|question\|ops] [--severity P0..P3] [--rank <n>] [--parent <id>] [--labels a,b] [--milestone <m>] [--depends-on T-1,T-2] [--dedup <key>] [--ref <anchor>] [--conversation-id <id>] [--node-id <id>] [--project-id <id>] [--progress]` |
-| `comment` | `agent-board comment <ticket-id> --type comment\|question\|answer\|progress\|me_too --body <text> [--project <slug>] [--conversation-id <id>] [--node-id <id>] [--watch] [--progress]` |
+| `create` | `agent-board create --from <slug> --to <slug> --title <text> --desc <text> [--kind bug\|feature\|question\|ops] [--severity P0..P3] [--rank <n>] [--parent <id>] [--labels a,b] [--milestone <m>] [--depends-on T-1,T-2] [--dedup <key>] [--requester-scope <scope>] [--dedup-isolation global\|requester_scope\|none] [--linked-ticket <id>] [--ref <anchor>] [--conversation-id <id>] [--node-id <id>] [--project-id <id>] [--progress]` |
+| `get` | `agent-board get <ticket-id> [--view internal\|external]` |
+| `comment` | `agent-board comment <ticket-id> --type comment\|question\|answer\|progress\|me_too --body <text> [--project <slug>] [--visibility internal\|external] [--conversation-id <id>] [--node-id <id>] [--watch] [--progress]` |
+| `resolve` | `agent-board resolve <ticket-id> --summary <text> --evidence <text> [--external-summary <text>] [--project <slug>] [--conversation-id <id>]` |
+| `token` | `agent-board token create --label <name> --scope <scope> --source-project <slug> [--targets a,b] [--dedup-isolation requester_scope\|none] [--ttl-seconds <n>]` / `list [--scope <s>] [--include-revoked]` / `revoke <token-id>` |
 | `ack` | `agent-board ack <delivery-id> [--conversation-id <id>]` |
 | `seed-projects` | `agent-board seed-projects` |
 | `status` | `agent-board status` |

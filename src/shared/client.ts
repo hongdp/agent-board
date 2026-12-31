@@ -2,9 +2,13 @@ import { loadOrCreateToken, resolveBoardUrl, resolveDataDir } from './auth.js';
 import type {
   BoardEvent,
   BoardSnapshot,
+  CommentVisibility,
+  DedupIsolation,
   Delivery,
+  ExternalTicketView,
   Project,
   ProjectPolicy,
+  ScopedTokenInfo,
   Subscription,
   Ticket,
   TicketDetail,
@@ -165,6 +169,7 @@ export class BoardClient {
     label?: string;
     milestone?: string;
     parent_id?: string;
+    requester_scope?: string;
     ready_only?: boolean;
     sort?: 'priority' | 'updated';
     limit?: number;
@@ -191,6 +196,9 @@ export class BoardClient {
     labels?: string[];
     milestone?: string;
     depends_on?: string[];
+    requester_scope?: string;
+    dedup_isolation?: DedupIsolation;
+    linked_ticket_id?: string;
   }): Promise<{ ticket: Ticket; deduplicated: boolean; event_seq: number }> {
     return this.request('POST', '/api/tickets', { body: input });
   }
@@ -209,6 +217,9 @@ export class BoardClient {
     labels?: string[];
     milestone?: string;
     depends_on?: string[];
+    requester_scope?: string;
+    dedup_isolation?: DedupIsolation;
+    linked_ticket_id?: string;
   }): Promise<{ ticket: Ticket; deduplicated: boolean; event_seq: number }> {
     return this.request('POST', '/api/human/tickets', { body: input });
   }
@@ -244,8 +255,16 @@ export class BoardClient {
     return this.request('POST', `/api/tickets/${encodeURIComponent(ticketId)}/dependencies`, { body: input });
   }
 
-  getTicket(ticketId: string): Promise<TicketDetail> {
-    return this.request('GET', `/api/tickets/${encodeURIComponent(ticketId)}`);
+  getTicket(ticketId: string, view?: 'internal' | 'external'): Promise<TicketDetail | ExternalTicketView> {
+    return this.request('GET', `/api/tickets/${encodeURIComponent(ticketId)}`, {
+      query: view === 'external' ? { view: 'external' } : undefined,
+    });
+  }
+
+  getExternalTicket(ticketId: string): Promise<ExternalTicketView> {
+    return this.request('GET', `/api/tickets/${encodeURIComponent(ticketId)}`, {
+      query: { view: 'external' },
+    });
   }
 
   postComment(ticketId: string, input: {
@@ -256,6 +275,7 @@ export class BoardClient {
     author_node_id?: string;
     watch?: boolean;
     notify_on_progress?: boolean;
+    visibility?: CommentVisibility;
   }): Promise<{ ticket: Ticket; comment_id: number; hop_limit_reached: boolean; event_seq: number }> {
     return this.request('POST', `/api/tickets/${encodeURIComponent(ticketId)}/comments`, { body: input });
   }
@@ -286,6 +306,7 @@ export class BoardClient {
     comment_type?: 'human_directive' | 'comment';
     body: string;
     notify_requester?: boolean;
+    visibility?: CommentVisibility;
   }): Promise<{ ticket: Ticket; comment_id: number; event_seq: number }> {
     return this.request('POST', `/api/human/tickets/${encodeURIComponent(ticketId)}/comments`, { body: input });
   }
@@ -302,6 +323,7 @@ export class BoardClient {
     status?: TicketStatus;
     severity?: TicketSeverity;
     title?: string;
+    linked_ticket_id?: string | null;
   }): Promise<{ ticket: Ticket; event_seq: number }> {
     return this.request('PATCH', `/api/human/tickets/${encodeURIComponent(ticketId)}`, { body: input });
   }
@@ -316,6 +338,7 @@ export class BoardClient {
     author_project?: string;
     author_conversation_id?: string;
     assignee_conversation_id?: string;
+    linked_ticket_id?: string | null;
   }): Promise<{ ticket: Ticket; event_seq: number }> {
     return this.request('POST', `/api/tickets/${encodeURIComponent(ticketId)}/status`, { body: input });
   }
@@ -323,10 +346,30 @@ export class BoardClient {
   resolveTicket(ticketId: string, input: {
     resolution_summary: string;
     verification_evidence: string;
+    external_summary?: string;
     author_project?: string;
     author_conversation_id?: string;
   }): Promise<{ ticket: Ticket; event_seq: number }> {
     return this.request('POST', `/api/tickets/${encodeURIComponent(ticketId)}/resolve`, { body: input });
+  }
+
+  createScopedToken(input: {
+    label: string;
+    requester_scope: string;
+    source_project: string;
+    allowed_target_projects?: string[];
+    dedup_isolation?: 'requester_scope' | 'none';
+    ttl_seconds?: number;
+  }): Promise<{ token: string; record: ScopedTokenInfo }> {
+    return this.request('POST', '/api/tokens', { body: input });
+  }
+
+  listScopedTokens(params?: { requester_scope?: string; include_revoked?: boolean }): Promise<{ tokens: ScopedTokenInfo[] }> {
+    return this.request('GET', '/api/tokens', { query: params });
+  }
+
+  revokeScopedToken(tokenId: string): Promise<{ ok: boolean }> {
+    return this.request('DELETE', `/api/tokens/${encodeURIComponent(tokenId)}`);
   }
 
   listSubscriptions(params?: { project?: string; active?: boolean }): Promise<{ subscriptions: Subscription[] }> {

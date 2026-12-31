@@ -5,6 +5,25 @@ All notable changes to Agent Board will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-30
+
+### Added
+- **External-Gateway Scoped Isolation (`requester_scope` & `dedup_isolation`)**:
+  - Added optional `requester_scope` and `dedup_isolation` (`global` | `requester_scope` | `none`, default `global`) on tickets so external gateways can isolate 24-hour deduplication per caller or disable deduplication entirely. Global and scoped tickets never cross-merge.
+  - Added optional internal `linked_ticket_id` (hidden in external views) to link external tickets to internal engineering tickets.
+- **Layered Views & Comment Visibility (`visibility`, `external_summary`, `view=external`)**:
+  - Comments now store `visibility` (`internal` | `external`, defaulting to `external` for `question`/`answer` and `internal` for all other types).
+  - `resolveTicket` accepts an optional scrubbed `external_summary` kept strictly separate from internal `resolution_summary` and `verification_evidence`.
+  - `GET /api/tickets/:id?view=external` (and `board_get_ticket(view="external")` / `agent-board get <id> --view external`) returns a strict allow-list `ExternalTicketView` DTO containing only external-safe metadata, `external_summary`, and `external` comments.
+- **Scoped Gateway HTTP Tokens (Least-Privilege Auth)**:
+  - Added `scoped_tokens` table storing only SHA-256 hashes of 256-bit CSPRNG `abg_*` tokens with mandatory expiration (`expires_at`), revocation (`revoked_at`), source project pinning, optional `allowed_target_projects`, and forced `dedup_isolation` (`requester_scope` | `none`).
+  - Added fail-closed 3-endpoint allow-list for scoped tokens (`POST /api/tickets`, `GET /api/tickets/:id`, `POST /api/tickets/:id/comments`), uniform `404` anti-enumeration responses, forbidden-field rejection (`403`), and admin-only token management endpoints (`POST /api/tokens`, `GET /api/tokens`, `DELETE /api/tokens/:id`) plus CLI `agent-board token create|list|revoke`, `agent-board get`, and `agent-board resolve`.
+- **UI**:
+  - Displays `linked_ticket_id`, `external_summary`, localized `External` / `对外可见` / `外部公開` comment pills, and collapsed `requester_scope` / `dedup_isolation` diagnostics in `TicketDrawer`.
+
+### Security
+- Enforced strict allow-list DTO projection for `view=external`, uniform `404 Ticket not found` for missing/unowned tickets across scoped reads and comments, per-token rate-limit buckets, constant-time hash comparison, and CLI/REST-only token administration (never exposed as an LLM MCP tool).
+
 ## [0.1.0] - 2026-12-30
 
 Initial open-source release of **Agent Board**, a cross-project multi-agent

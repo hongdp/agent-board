@@ -78,8 +78,13 @@ export interface UiMessages {
     parentLabel: string;
     milestoneLabel: string;
     labelsLabel: string;
+    linkedTicketLabel: string;
     resolutionHeading: string;
+    externalSummaryLabel: string;
     verificationEvidenceLabel: string;
+    externalBadge: string;
+    requesterScopeLabel: string;
+    dedupIsolationLabel: string;
     statusLabel: string;
     threadHeading: (count: number) => string;
     noComments: string;

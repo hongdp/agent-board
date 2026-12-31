@@ -802,6 +802,12 @@ describe('BoardService & Sanitizer', () => {
         expect(ticketCols.has('parent_id')).toBe(true);
         expect(ticketCols.has('labels_json')).toBe(true);
         expect(ticketCols.has('milestone')).toBe(true);
+        expect(ticketCols.has('requester_scope')).toBe(true);
+        expect(ticketCols.has('dedup_isolation')).toBe(true);
+        expect(ticketCols.has('linked_ticket_id')).toBe(true);
+        expect(ticketCols.has('external_summary')).toBe(true);
+
+        expect(colNames('comments').has('visibility')).toBe(true);
 
         const watcherCols = colNames('ticket_watchers');
         expect(watcherCols.has('mode')).toBe(true);
@@ -817,12 +823,21 @@ describe('BoardService & Sanitizer', () => {
           .get();
         expect(depTable).toBeDefined();
 
+        const tokTable = migrated.db
+          .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'scoped_tokens'`)
+          .get();
+        expect(tokTable).toBeDefined();
+
         const migSvc = new BoardService(migrated);
         const detail = migSvc.getTicketDetail('T-999');
         expect(detail.ticket.title).toBe('Legacy ticket');
         expect(detail.ticket.priority_rank).toBe(0);
         expect(detail.ticket.labels).toEqual([]);
         expect(detail.ticket.depends_on).toEqual([]);
+        expect(detail.ticket.dedup_isolation).toBe('global');
+        expect(detail.ticket.requester_scope).toBeNull();
+        expect(detail.ticket.linked_ticket_id).toBeNull();
+        expect(detail.ticket.external_summary).toBeNull();
         expect(detail.watchers[0].mode).toBe('push');
         expect(detail.watchers[0].node_id).toBeNull();
         expect(migSvc.listProjects()[0].node_id).toBeNull();
@@ -832,5 +847,187 @@ describe('BoardService & Sanitizer', () => {
     } finally {
       fs.rmSync(legacyDir, { recursive: true, force: true });
     }
+  });
+
+  it('isolates dedup across requester_scope, none, and global modes and validates linked_ticket_id', () => {
+    expect(() =>
+      service.createTicket({
+        source_project: 'support-bot',
+        target_project: 'backend-api',
+        kind: 'bug',
+        severity: 'P2',
+        title: 'Missing scope',
+        description: 'Should fail',
+        dedup_isolation: 'requester_scope',
+      }),
+    ).toThrow(BoardServiceError);
+
+    const globalT = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'Global ticket',
+      description: 'global desc',
+      dedup_key: 'same-key',
+      dedup_isolation: 'global',
+    });
+    const scopeA1 = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'Scope A #1',
+      description: 'desc',
+      dedup_key: 'same-key',
+      requester_scope: 'gw:a',
+      dedup_isolation: 'requester_scope',
+      linked_ticket_id: globalT.ticket.id,
+    });
+    const scopeA2 = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'Scope A #2',
+      description: 'desc',
+      dedup_key: 'same-key',
+      requester_scope: 'gw:a',
+      dedup_isolation: 'requester_scope',
+    });
+    const scopeB = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'Scope B #1',
+      description: 'desc',
+      dedup_key: 'same-key',
+      requester_scope: 'gw:b',
+      dedup_isolation: 'requester_scope',
+    });
+    const none1 = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'None #1',
+      description: 'desc',
+      dedup_key: 'same-key',
+      requester_scope: 'gw:a',
+      dedup_isolation: 'none',
+    });
+    const none2 = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P2',
+      title: 'None #2',
+      description: 'desc',
+      dedup_key: 'same-key',
+      requester_scope: 'gw:a',
+      dedup_isolation: 'none',
+    });
+
+    expect(globalT.deduplicated).toBe(false);
+    expect(scopeA1.ticket.id).not.toBe(globalT.ticket.id);
+    expect(scopeA2.deduplicated).toBe(true);
+    expect(scopeA2.ticket.id).toBe(scopeA1.ticket.id);
+    expect(scopeB.deduplicated).toBe(false);
+    expect(scopeB.ticket.id).not.toBe(scopeA1.ticket.id);
+    expect(none1.deduplicated).toBe(false);
+    expect(none2.deduplicated).toBe(false);
+    expect(none2.ticket.id).not.toBe(none1.ticket.id);
+
+    // Invalid linked_ticket_id rejected
+    expect(() =>
+      service.updateStatus(scopeB.ticket.id, {
+        status: 'in_progress',
+        author_type: 'agent',
+        linked_ticket_id: scopeB.ticket.id,
+      }),
+    ).toThrow(BoardServiceError);
+    expect(() =>
+      service.updateStatus(scopeB.ticket.id, {
+        status: 'in_progress',
+        author_type: 'agent',
+        linked_ticket_id: 'T-999999',
+      }),
+    ).toThrow(BoardServiceError);
+  });
+
+  it('defaults comment visibility, scrubs external_summary, and projects strict allow-list ExternalTicketView', () => {
+    const t = service.createTicket({
+      source_project: 'support-bot',
+      target_project: 'backend-api',
+      kind: 'bug',
+      severity: 'P1',
+      title: 'External view test',
+      description: 'internal raw desc',
+      requester_scope: 'gw:ext',
+      dedup_isolation: 'requester_scope',
+    }).ticket;
+
+    service.postComment(t.id, { comment_type: 'question', body: 'Need repro step', author_type: 'agent', author_project: 'backend-api' });
+    service.postComment(t.id, { comment_type: 'answer', body: 'Click submit twice', author_type: 'agent', author_project: 'support-bot' });
+    service.postComment(t.id, { comment_type: 'progress', body: 'INTERNAL_PROGRESS', author_type: 'agent', author_project: 'backend-api' });
+    service.postComment(t.id, { comment_type: 'comment', body: 'INTERNAL_COMMENT', author_type: 'agent', author_project: 'backend-api' });
+    service.postComment(t.id, { comment_type: 'comment', body: 'EXPLICIT_EXTERNAL', visibility: 'external', author_type: 'agent', author_project: 'backend-api' });
+
+    const detail = service.getTicketDetail(t.id);
+    expect(detail.comments.map((c) => c.visibility)).toEqual(['external', 'external', 'internal', 'internal', 'external']);
+
+    service.resolveTicket(t.id, {
+      resolution_summary: 'INTERNAL_SUMMARY',
+      verification_evidence: 'INTERNAL_EVIDENCE',
+      external_summary: 'Fixed issue. Host=203.0.113.42 redacted safely.',
+      author_type: 'agent',
+      author_project: 'backend-api',
+    });
+
+    const ext = service.getExternalTicketView(t.id, 'gw:ext');
+    expect(ext.external_summary).toContain('[REDACTED]');
+    expect(ext.external_summary).not.toContain('203.0.113.42');
+    expect(ext.comments.map((c) => c.body)).toEqual(['Need repro step', 'Click submit twice', 'EXPLICIT_EXTERNAL']);
+    expect(ext.comments.map((c) => c.author_role)).toEqual(['support', 'requester', 'support']);
+    expect((ext as unknown as Record<string, unknown>).resolution_summary).toBeUndefined();
+    expect((ext as unknown as Record<string, unknown>).verification_evidence).toBeUndefined();
+    expect((ext as unknown as Record<string, unknown>).target_project).toBeUndefined();
+    expect((ext as unknown as Record<string, unknown>).requester_scope).toBeUndefined();
+  });
+
+  it('stores only SHA-256 hash for scoped tokens and enforces expiry and revocation', () => {
+    const created = service.createScopedToken({
+      label: 'test-gw',
+      requester_scope: 'gw:test',
+      source_project: 'support-bot',
+      allowed_target_projects: ['backend-api'],
+      dedup_isolation: 'requester_scope',
+      ttl_seconds: 3600,
+    });
+    expect(created.token.startsWith('abg_')).toBe(true);
+
+    const rawRow = db.db
+      .prepare(`SELECT token_hash FROM scoped_tokens WHERE id = ?`)
+      .get(created.record.id) as { token_hash: string };
+    expect(rawRow.token_hash).not.toBe(created.token);
+    expect(rawRow.token_hash).toMatch(/^[0-9a-f]{64}$/);
+
+    expect(service.authenticateScopedToken(created.token)?.id).toBe(created.record.id);
+    expect(service.authenticateScopedToken('abg_wrong')).toBeNull();
+
+    // Force expiration
+    db.db
+      .prepare(`UPDATE scoped_tokens SET expires_at = ? WHERE id = ?`)
+      .run(new Date(Date.now() - 10_000).toISOString(), created.record.id);
+    expect(service.authenticateScopedToken(created.token)).toBeNull();
+
+    // Restore expiry, then revoke
+    db.db
+      .prepare(`UPDATE scoped_tokens SET expires_at = ? WHERE id = ?`)
+      .run(new Date(Date.now() + 60_000).toISOString(), created.record.id);
+    expect(service.authenticateScopedToken(created.token)?.id).toBe(created.record.id);
+    expect(service.revokeScopedToken(created.record.id)).toBe(true);
+    expect(service.authenticateScopedToken(created.token)).toBeNull();
   });
 });

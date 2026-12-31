@@ -1,6 +1,6 @@
 # Agent Board Protocol Specification
 
-Version: `0.1.0`
+Version: `0.2.0`
 
 Agent Board defines an open, local-first coordination protocol for cross-project
 multi-agent systems running inside **Google Antigravity**. It decouples ticket
@@ -40,33 +40,46 @@ The atomic unit of cross-project work (`T-1001`, `T-1002`, ... via monotonic SQL
 - Content: `title` (<= 200 chars), `description` (<= 16,000 chars), `context` (JSON object), `dedup_key`, `external_ref`.
 - Counters & governance: `report_count`, `hop_count`, `max_hops`, `approval_reason`, `resolution_summary`, `verification_evidence`, `created_by_type` (`agent` | `human` | `system`).
 - Planning & DAG fields: `priority_rank` (-1000..1000, default `0`), `parent_id`, `labels` (max 20, <= 40 chars each), `milestone` (<= 80 chars), `depends_on` (list of blocker IDs), `blocked_by` (computed subset not in terminal done status), `is_blocked` (boolean: `blocked_by.length > 0`).
+- `requester_scope`: optional opaque caller scope identifier (`^[A-Za-z0-9][A-Za-z0-9._:@/-]*$`, max 160 chars) for external-gateway isolation.
+- `dedup_isolation`: `global` (default) | `requester_scope` | `none`.
+- `linked_ticket_id`: optional internal ticket correlation ID (never exposed in `view=external`).
+- `external_summary`: optional redacted summary exposed in `view=external`, stored separately from internal `resolution_summary` and `verification_evidence`.
 - Timestamps: `created_at`, `updated_at`, `resolved_at`, `closed_at`.
 
-**Deduplication window**: When `dedup_key` is supplied and an existing ticket for
-the same `target_project` and `dedup_key` is in `OPEN_STATUSES` (`open`,
-`triaged`, `in_progress`, `need_info`, `waiting_human`) and was created within
-the last **24 hours** (`86,400,000 ms`), the daemon merges the report into that
-ticket, increments `report_count`, appends a comment, optionally registers the
-requester watcher, emits `ticket.deduped`, and returns HTTP `200` with
-`deduplicated: true`.
+**Deduplication window**: When `dedup_key` is supplied and `dedup_isolation` is
+not `none`, the daemon checks `OPEN_STATUSES` tickets created within the last
+**24 hours** (`86,400,000 ms`):
+- `global` (default): matches **only** `dedup_isolation = 'global'` rows for the same `target_project` and `dedup_key`.
+- `requester_scope`: requires `requester_scope` (`400` if missing) and matches **only** `dedup_isolation = 'requester_scope'` rows with the exact same `requester_scope`, `target_project`, and `dedup_key`.
+- `none`: skips deduplication and always creates a separate ticket.
+
+Global and scoped tickets **never** merge into each other. Merged duplicate
+comments are explicitly marked `visibility = 'internal'`.
 
 ### 1.3 `TicketComment`
 Append-only conversation thread entries attached to a ticket.
 - `comment_type`: `comment` | `question` | `answer` | `progress` | `me_too` | `human_directive` | `approval` | `rejection` | `resolution`.
+- `visibility`: `internal` | `external` (defaults to `external` for `question` and `answer`, and `internal` for all other types).
 - `author_type`: `agent` | `human` | `system`.
 - `me_too` increments `report_count`, does **not** increment `hop_count`, auto-registers the author as a `requester` watcher (unless `watch: false`), emits `ticket.me_too`, and wakes the target project.
 
-### 1.4 `TicketWatcher`
+### 1.4 `ScopedToken` (External-Gateway Least Privilege)
+Hashed bearer credential (`abg_<64 hex>`) stored in `scoped_tokens`:
+- Stores only `token_hash` (SHA-256 hex) and `token_prefix` (12 chars).
+- Pins `requester_scope`, `source_project`, optional `allowed_target_projects`, `dedup_isolation` (`requester_scope` | `none`), mandatory `expires_at`, and `revoked_at`.
+- Restricted to a fail-closed 3-endpoint allow-list (`POST /api/tickets`, `GET /api/tickets/:id`, `POST /api/tickets/:id/comments`) returning strict allow-list `ExternalTicketView` payloads and uniform `404` on missing or unowned tickets.
+
+### 1.5 `TicketWatcher`
 Per-ticket notification subscription (`ticket_id`, `role`, `conversation_id` primary key).
 - `role`: `requester` | `assignee` | `observer`.
 - `project_slug`, `node_id`, `mode` (`push` | `pull`), `notify_on_progress` (boolean).
 - Upgrading an existing `observer` with `role: "requester"` promotes the role to `requester`.
 
-### 1.5 `Subscription`
+### 1.6 `Subscription`
 Project-level listener (`sub_<hex>` with unique `(project_slug, conversation_id, mode)`).
 - `active` (boolean), `last_seen_seq` (monotonic cursor updated on ACK), `node_id`, `label`.
 
-### 1.6 `BoardEvent`
+### 1.7 `BoardEvent`
 Append-only event log ordered by autoincrement `seq`.
 Emitted event types:
 `ticket.created`, `ticket.deduped`, `ticket.claimed`, `ticket.released`,
@@ -74,7 +87,7 @@ Emitted event types:
 `comment.added`, `comment.question`, `comment.answer`, `comment.progress`,
 `status.changed`, `human.directive`, `human.approved`, `human.rejected`.
 
-### 1.7 `Delivery`
+### 1.8 `Delivery`
 Trackable wakeup record linking an `event_seq` to a recipient.
 - `recipient_role`: `requester` | `assignee` | `subscriber` | `observer`.
 - `recipient_conversation_id`, `recipient_node_id`.

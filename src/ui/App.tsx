@@ -176,7 +176,7 @@ export function BoardApp() {
   // Connect MCP App host bridge (register handlers BEFORE connect!)
   useEffect(() => {
     let cancelled = false;
-    const app = new App({ name: 'AgentBoard', version: '0.1.0' }, {});
+    const app = new App({ name: 'AgentBoard', version: '0.2.0' }, {});
     appRef.current = app;
 
     const applyTheme = (theme: 'light' | 'dark' | undefined) => {

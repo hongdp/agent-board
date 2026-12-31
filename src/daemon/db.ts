@@ -62,6 +62,10 @@ CREATE TABLE IF NOT EXISTS tickets (
   parent_id TEXT,
   labels_json TEXT NOT NULL DEFAULT '[]',
   milestone TEXT,
+  requester_scope TEXT,
+  dedup_isolation TEXT NOT NULL DEFAULT 'global',
+  linked_ticket_id TEXT,
+  external_summary TEXT,
   FOREIGN KEY (target_project) REFERENCES projects(slug)
 );
 
@@ -83,9 +87,26 @@ CREATE TABLE IF NOT EXISTS comments (
   author_project TEXT,
   author_conversation_id TEXT,
   comment_type TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'internal',
   body TEXT NOT NULL,
   created_at TEXT NOT NULL,
   FOREIGN KEY (ticket_id) REFERENCES tickets(id)
+);
+
+CREATE TABLE IF NOT EXISTS scoped_tokens (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  token_prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  requester_scope TEXT NOT NULL,
+  source_project TEXT NOT NULL,
+  allowed_target_projects_json TEXT NOT NULL DEFAULT '[]',
+  dedup_isolation TEXT NOT NULL DEFAULT 'requester_scope',
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  last_used_at TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (source_project) REFERENCES projects(slug)
 );
 
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -223,6 +244,22 @@ export function openBoardDb(dataDir: string): BoardDb {
   ensureColumn('subscriptions', 'node_id', 'TEXT');
   ensureColumn('ticket_watchers', 'node_id', 'TEXT');
   ensureColumn('deliveries', 'recipient_node_id', 'TEXT');
+
+  // Idempotent migrations for v0.2.0 scoped isolation, layered views, and scoped tokens
+  ensureColumn('tickets', 'requester_scope', 'TEXT');
+  ensureColumn('tickets', 'dedup_isolation', "TEXT NOT NULL DEFAULT 'global'");
+  ensureColumn('tickets', 'linked_ticket_id', 'TEXT');
+  ensureColumn('tickets', 'external_summary', 'TEXT');
+  ensureColumn('comments', 'visibility', "TEXT NOT NULL DEFAULT 'internal'");
+
+  // Create v0.2.0 indexes AFTER column migrations so legacy DBs never fail with "no such column"
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_tickets_target_dedup_scope ON tickets(target_project, dedup_key, dedup_isolation, requester_scope);
+    CREATE INDEX IF NOT EXISTS idx_tickets_requester_scope ON tickets(requester_scope);
+    CREATE INDEX IF NOT EXISTS idx_tickets_linked ON tickets(linked_ticket_id);
+    CREATE INDEX IF NOT EXISTS idx_scoped_tokens_hash ON scoped_tokens(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_scoped_tokens_scope ON scoped_tokens(requester_scope);
+  `);
 
   db.prepare(`INSERT OR IGNORE INTO sequences (name, value) VALUES ('ticket', 1000)`).run();
   enforceDbFilePermissions(dbPath);

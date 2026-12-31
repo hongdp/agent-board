@@ -2,10 +2,18 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { DEFAULT_HOST, DEFAULT_PORT, loadOrCreateToken, resolveDataDir, verifyBearerHeader } from '../shared/auth.js';
+import {
+  DEFAULT_HOST,
+  DEFAULT_PORT,
+  extractBearerToken,
+  loadOrCreateToken,
+  resolveDataDir,
+  verifyBearerHeader,
+} from '../shared/auth.js';
 import {
   ClaimNextInputSchema,
   ClaimTicketInputSchema,
+  CreateScopedTokenInputSchema,
   CreateTicketInputSchema,
   DispatchModeSchema,
   HumanCommentInputSchema,
@@ -21,6 +29,7 @@ import {
   UpdateStatusInputSchema,
   UpsertProjectInputSchema,
   WatchTicketInputSchema,
+  type ScopedTokenInfo,
 } from '../shared/types.js';
 import { openBoardDb, type BoardDb } from './db.js';
 import { SlidingWindowRateLimiter } from './rate-limit.js';
@@ -28,7 +37,23 @@ import { BoardService, BoardServiceError } from './service.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
+
+type AuthContext =
+  | { role: 'admin' }
+  | { role: 'scoped_gateway'; token: ScopedTokenInfo };
+
+const FORBIDDEN_SCOPED_CREATE_FIELDS = [
+  'linked_ticket_id',
+  'parent_id',
+  'depends_on',
+  'source_conversation_id',
+  'source_node_id',
+  'source_antigravity_project_id',
+  'notify_on_progress',
+  'priority_rank',
+  'milestone',
+] as const;
 
 function setSecurityHeaders(res: http.ServerResponse): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -120,6 +145,7 @@ const HumanTicketPatchSchema = z.object({
   status: TicketStatusSchema.optional(),
   severity: TicketSeveritySchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
+  linked_ticket_id: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 const DispatchStateSchema = z.object({
@@ -182,17 +208,151 @@ export async function startBoardDaemon(options: StartDaemonOptions = {}): Promis
         return;
       }
 
-      // TODO(security): Single-user loopback service enforces Bearer token auth + rate limiting;
-      // multi-user RBAC/OAuth/MFA are omitted while bound strictly to 127.0.0.1.
-      if (!verifyBearerHeader(req.headers.authorization, token)) {
+      // TODO(security): Loopback daemon supports two Bearer tiers:
+      // 1. Single-user admin token file (0600) for internal agents/GUI/CLI;
+      // 2. Least-privilege SHA-256 hashed scoped gateway tokens with mandatory
+      //    expiration/revocation and a fail-closed 3-endpoint allow-list.
+      // OAuth/MFA/mTLS are omitted while strictly bound to 127.0.0.1.
+      let auth: AuthContext | null = null;
+      if (verifyBearerHeader(req.headers.authorization, token)) {
+        auth = { role: 'admin' };
+      } else {
+        const rawBearer = extractBearerToken(req.headers.authorization);
+        if (rawBearer) {
+          const scoped = service.authenticateScopedToken(rawBearer);
+          if (scoped) {
+            auth = { role: 'scoped_gateway', token: scoped };
+          }
+        }
+      }
+      if (!auth) {
         sendJson(res, 401, { error: 'Unauthorized' });
         return;
       }
 
-      const rateKey = `${req.socket.remoteAddress ?? 'loopback'}:general`;
+      const remoteAddr = req.socket.remoteAddress ?? 'loopback';
+      const rateKey = auth.role === 'scoped_gateway' ? `scoped:${auth.token.id}:general` : `${remoteAddr}:general`;
       const generalRate = generalLimiter.allow(rateKey);
       if (!generalRate.allowed) {
         sendJson(res, 429, { error: 'Too many requests' }, { 'Retry-After': String(generalRate.retryAfterSec) });
+        return;
+      }
+
+      // Fail-closed allow-list for scoped gateway tokens: permit ONLY 3 endpoints
+      if (auth.role === 'scoped_gateway') {
+        const scopedToken = auth.token;
+        if (method === 'POST' && pathname === '/api/tickets') {
+          const createRate = createLimiter.allow(`scoped:${scopedToken.id}:create`);
+          if (!createRate.allowed) {
+            sendJson(res, 429, { error: 'Ticket creation rate limit exceeded' }, { 'Retry-After': String(createRate.retryAfterSec) });
+            return;
+          }
+          const rawBody = await readJsonBody(req);
+          if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+            sendJson(res, 400, { error: 'Invalid JSON payload' });
+            return;
+          }
+          const bodyObj = rawBody as Record<string, unknown>;
+          for (const field of FORBIDDEN_SCOPED_CREATE_FIELDS) {
+            if (bodyObj[field] !== undefined) {
+              sendJson(res, 403, { error: 'Forbidden' });
+              return;
+            }
+          }
+          if (bodyObj.dedup_isolation === 'global') {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          if (bodyObj.source_project !== undefined && bodyObj.source_project !== scopedToken.source_project) {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          if (bodyObj.requester_scope !== undefined && bodyObj.requester_scope !== scopedToken.requester_scope) {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          const parsed = CreateTicketInputSchema.parse({
+            ...bodyObj,
+            source_project: scopedToken.source_project,
+            requester_scope: scopedToken.requester_scope,
+            dedup_isolation: bodyObj.dedup_isolation ?? scopedToken.dedup_isolation,
+          });
+          if (
+            scopedToken.allowed_target_projects.length > 0 &&
+            !scopedToken.allowed_target_projects.includes(parsed.target_project)
+          ) {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          const created = service.createTicket(parsed, 'agent');
+          sendJson(res, created.deduplicated ? 200 : 201, {
+            ticket: service.getExternalTicketView(created.ticket.id, scopedToken.requester_scope),
+            deduplicated: created.deduplicated,
+            event_seq: created.event_seq,
+          });
+          return;
+        }
+
+        const scopedTicketMatch = /^\/api\/tickets\/([^/]+)$/.exec(pathname);
+        if (method === 'GET' && scopedTicketMatch) {
+          const viewParam = parsedUrl.searchParams.get('view');
+          if (viewParam !== null && viewParam !== 'external') {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          const ticketId = decodeURIComponent(scopedTicketMatch[1]);
+          sendJson(res, 200, service.getExternalTicketView(ticketId, scopedToken.requester_scope));
+          return;
+        }
+
+        const scopedCommentMatch = /^\/api\/tickets\/([^/]+)\/comments$/.exec(pathname);
+        if (method === 'POST' && scopedCommentMatch) {
+          const ticketId = decodeURIComponent(scopedCommentMatch[1]);
+          // Uniform 404 before body inspection prevents ticket-ID enumeration
+          service.assertTicketOwnedByScope(ticketId, scopedToken.requester_scope);
+          const rawBody = await readJsonBody(req);
+          if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+            sendJson(res, 400, { error: 'Invalid JSON payload' });
+            return;
+          }
+          const bodyObj = rawBody as Record<string, unknown>;
+          if (bodyObj.comment_type !== 'answer' && bodyObj.comment_type !== 'comment') {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          if (
+            bodyObj.visibility === 'internal' ||
+            bodyObj.watch !== undefined ||
+            bodyObj.notify_on_progress !== undefined ||
+            bodyObj.author_conversation_id !== undefined ||
+            bodyObj.author_node_id !== undefined ||
+            (bodyObj.author_project !== undefined && bodyObj.author_project !== scopedToken.source_project)
+          ) {
+            sendJson(res, 403, { error: 'Forbidden' });
+            return;
+          }
+          const parsed = PostCommentInputSchema.parse({
+            ...bodyObj,
+            author_project: scopedToken.source_project,
+            visibility: 'external',
+            watch: false,
+          });
+          const result = service.postComment(ticketId, {
+            ...parsed,
+            author_type: 'agent',
+            author_project: scopedToken.source_project,
+            visibility: 'external',
+            watch: false,
+          });
+          sendJson(res, 200, {
+            ticket: service.getExternalTicketView(ticketId, scopedToken.requester_scope),
+            comment_id: result.comment_id,
+            event_seq: result.event_seq,
+          });
+          return;
+        }
+
+        sendJson(res, 403, { error: 'Forbidden' });
         return;
       }
 
@@ -245,6 +405,7 @@ export async function startBoardDaemon(options: StartDaemonOptions = {}): Promis
           label: parsedUrl.searchParams.get('label') || undefined,
           milestone: parsedUrl.searchParams.get('milestone') || undefined,
           parent_id: parsedUrl.searchParams.get('parent_id') || undefined,
+          requester_scope: parsedUrl.searchParams.get('requester_scope') || undefined,
           ready_only: parsedUrl.searchParams.get('ready_only') === 'true',
           sort: sortParam === 'updated' ? 'updated' : 'priority',
           limit: parsePositiveInt(parsedUrl.searchParams.get('limit'), 200, 1, 500),
@@ -274,6 +435,10 @@ export async function startBoardDaemon(options: StartDaemonOptions = {}): Promis
       const ticketMatch = /^\/api\/tickets\/([^/]+)$/.exec(pathname);
       if (method === 'GET' && ticketMatch) {
         const ticketId = decodeURIComponent(ticketMatch[1]);
+        if (parsedUrl.searchParams.get('view') === 'external') {
+          sendJson(res, 200, service.getExternalTicketView(ticketId));
+          return;
+        }
         sendJson(res, 200, service.getTicketDetail(ticketId));
         return;
       }
@@ -419,6 +584,35 @@ export async function startBoardDaemon(options: StartDaemonOptions = {}): Promis
         const ok = service.unsubscribe(subId);
         if (!ok) {
           sendJson(res, 404, { error: 'Subscription not found' });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // Scoped Gateway Tokens (Admin only)
+      if (method === 'POST' && pathname === '/api/tokens') {
+        const body = CreateScopedTokenInputSchema.parse(await readJsonBody(req));
+        const created = service.createScopedToken(body);
+        sendJson(res, 201, created);
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/tokens') {
+        const tokens = service.listScopedTokens({
+          requester_scope: parsedUrl.searchParams.get('requester_scope') || undefined,
+          include_revoked: parsedUrl.searchParams.get('include_revoked') === 'true',
+        });
+        sendJson(res, 200, { tokens });
+        return;
+      }
+
+      const tokenDeleteMatch = /^\/api\/tokens\/([^/]+)$/.exec(pathname);
+      if (method === 'DELETE' && tokenDeleteMatch) {
+        const tokenId = decodeURIComponent(tokenDeleteMatch[1]);
+        const ok = service.revokeScopedToken(tokenId);
+        if (!ok) {
+          sendJson(res, 404, { error: 'Token not found' });
           return;
         }
         sendJson(res, 200, { ok: true });

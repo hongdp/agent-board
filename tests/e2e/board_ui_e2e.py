@@ -326,13 +326,78 @@ def main():
             detail_dlg.get_by_text("Approved to continue.").wait_for(timeout=10000)
             detail_dlg.get_by_label("Directive or note").fill("Please verify health checks and report measured p95 latency.")
             detail_dlg.get_by_role("button", name="Send").click()
-            detail_dlg.locator("p.ab-msg-body", has_text="Please verify health checks and report measured p95 latency.").wait_for(timeout=10000)
+            detail_dlg.locator(".ab-msg-body", has_text="Please verify health checks and report measured p95 latency.").wait_for(timeout=10000)
 
             detail_db = daemon_call("GET", f"/api/tickets/{wh_id}")
             assert detail_db["ticket"]["status"] == "in_progress", f"Expected in_progress, got {detail_db['ticket']['status']}"
             assert any(c["author_type"] == "human" and "p95 latency" in c["body"] for c in detail_db["comments"])
 
             detail_dlg.get_by_role("button", name="Close").click()
+
+            # 5b. Markdown rendering & XSS safety verification in Chromium (light, dark, 380px)
+            md_desc = "\n".join([
+                "### Rollout checklist (`services/router`)",
+                "1. Update `router/config_gen.py`:",
+                "   - Verify `allow_home` and `_validate_config()` remain **isolated**;",
+                "   - Confirm `alpha`/`beta` docs at [guide](https://example.com/guide).",
+                "2. Run regression checks:",
+                "```sh",
+                "pytest tests/test_router.py -k routing_and_isolation",
+                "```",
+                "",
+                "| Check | Status | Count |",
+                "| :--- | :---: | ---: |",
+                "| `a | b` | **Pass** | 42 |",
+                "",
+                "<script>window.__md_xss=1</script> [bad](javascript:alert(1))",
+            ])
+            md_ticket = daemon_call("POST", "/api/tickets", {
+                "source_project": "support-bot",
+                "target_project": "backend-api",
+                "kind": "ops",
+                "severity": "P2",
+                "title": "Markdown rendering check",
+                "description": md_desc,
+                "labels": ["docs"],
+            })["ticket"]
+            daemon_call("POST", f"/api/tickets/{md_ticket['id']}/comments", {
+                "comment_type": "progress",
+                "body": "Verified **header**, `config_gen.py`, and [release notes](https://example.com/notes).",
+                "author_type": "agent",
+                "author_project": "backend-api",
+            })
+
+            frame.get_by_role("button", name=md_ticket["id"]).first.click()
+            md_dlg = frame.locator("dialog[open]")
+            md_dlg.wait_for(timeout=5000)
+            md_dlg.locator("h5.ab-md-h3", has_text="Rollout checklist").wait_for(timeout=5000)
+            assert md_dlg.locator("ol ul li").count() == 2, "Nested list items missing"
+            assert md_dlg.locator("code", has_text="config_gen.py").count() >= 2
+            assert md_dlg.locator("em").count() == 0, "snake_case identifiers must not turn italic"
+            assert md_dlg.locator("strong", has_text="isolated").count() == 1
+            assert md_dlg.locator("pre.ab-md-pre code").count() == 1
+            assert md_dlg.locator("table.ab-md-table").count() == 1
+            assert md_dlg.locator('a[rel="noopener noreferrer"]').count() >= 2
+            assert md_dlg.locator('a[href^="javascript:"]').count() == 0
+            assert md_dlg.locator("img").count() == 0
+            assert md_dlg.locator("script").count() == 0
+            assert page.evaluate("() => window.__md_xss") is None
+            page.screenshot(path=str(SHOT_DIR / "md-drawer-light.png"))
+
+            page.evaluate("() => window.__setTheme('dark')")
+            time.sleep(0.2)
+            page.screenshot(path=str(SHOT_DIR / "md-drawer-dark.png"))
+
+            page.set_viewport_size({"width": 380, "height": 780})
+            time.sleep(0.2)
+            overflow = md_dlg.evaluate("(el) => el.scrollWidth > el.clientWidth + 1")
+            assert not overflow, "Markdown dialog overflowed horizontally at 380px"
+            page.screenshot(path=str(SHOT_DIR / "md-drawer-380-dark.png"))
+
+            md_dlg.get_by_role("button", name="Close").click()
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.evaluate("() => window.__setTheme('light')")
+            time.sleep(0.15)
 
             # 6. Dark theme screenshot (1280x800) + verify diagnostics drawer toggle
             page.evaluate("() => window.__setTheme('dark')")

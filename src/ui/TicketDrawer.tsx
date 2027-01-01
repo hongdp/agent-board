@@ -7,6 +7,7 @@ import {
 } from '../shared/types.js';
 import { formatDateTime, type Locale, type UiMessages } from './i18n.js';
 import { projectLabel, severityClass, statusBadgeClass } from './labels.js';
+import { Markdown } from './Markdown.js';
 
 interface TicketDrawerProps {
   open: boolean;
@@ -235,7 +236,14 @@ export function TicketDrawer({
 
             <section>
               <h3 className="ab-section-title">{t.drawer.descriptionHeading}</h3>
-              <pre className="ab-pre-text">{ticket.description}</pre>
+              <div className="ab-md-box">
+                <Markdown
+                  content={ticket.description}
+                  tableAriaLabel={t.drawer.markdownTableLabel}
+                  taskDoneLabel={t.drawer.taskDoneLabel}
+                  taskTodoLabel={t.drawer.taskTodoLabel}
+                />
+              </div>
             </section>
 
             {hasPlanning && (
@@ -309,15 +317,36 @@ export function TicketDrawer({
             {ticket.resolution_summary && (
               <section>
                 <h3 className="ab-section-title">{t.drawer.resolutionHeading}</h3>
-                <pre className="ab-pre-text">
-                  {ticket.resolution_summary}
-                  {ticket.external_summary
-                    ? `\n\n${t.drawer.externalSummaryLabel}\n${ticket.external_summary}`
-                    : ''}
-                  {ticket.verification_evidence
-                    ? `\n\n${t.drawer.verificationEvidenceLabel}\n${ticket.verification_evidence}`
-                    : ''}
-                </pre>
+                <div className="ab-md-box ab-md-stack">
+                  <Markdown
+                    content={ticket.resolution_summary}
+                    tableAriaLabel={t.drawer.markdownTableLabel}
+                    taskDoneLabel={t.drawer.taskDoneLabel}
+                    taskTodoLabel={t.drawer.taskTodoLabel}
+                  />
+                  {ticket.external_summary && (
+                    <div>
+                      <h4 className="ab-md-sublabel">{t.drawer.externalSummaryLabel}</h4>
+                      <Markdown
+                        content={ticket.external_summary}
+                        tableAriaLabel={t.drawer.markdownTableLabel}
+                        taskDoneLabel={t.drawer.taskDoneLabel}
+                        taskTodoLabel={t.drawer.taskTodoLabel}
+                      />
+                    </div>
+                  )}
+                  {ticket.verification_evidence && (
+                    <div>
+                      <h4 className="ab-md-sublabel">{t.drawer.verificationEvidenceLabel}</h4>
+                      <Markdown
+                        content={ticket.verification_evidence}
+                        tableAriaLabel={t.drawer.markdownTableLabel}
+                        taskDoneLabel={t.drawer.taskDoneLabel}
+                        taskTodoLabel={t.drawer.taskTodoLabel}
+                      />
+                    </div>
+                  )}
+                </div>
               </section>
             )}
 
@@ -365,7 +394,14 @@ export function TicketDrawer({
                         </span>
                         <time dateTime={c.created_at}>{formatDateTime(c.created_at, locale)}</time>
                       </header>
-                      <p className="ab-msg-body">{c.body}</p>
+                      <div className="ab-msg-body">
+                        <Markdown
+                          content={c.body}
+                          tableAriaLabel={t.drawer.markdownTableLabel}
+                          taskDoneLabel={t.drawer.taskDoneLabel}
+                          taskTodoLabel={t.drawer.taskTodoLabel}
+                        />
+                      </div>
                     </article>
                   );
                 })}

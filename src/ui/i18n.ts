@@ -85,6 +85,9 @@ export interface UiMessages {
     externalBadge: string;
     requesterScopeLabel: string;
     dedupIsolationLabel: string;
+    markdownTableLabel: string;
+    taskDoneLabel: string;
+    taskTodoLabel: string;
     statusLabel: string;
     threadHeading: (count: number) => string;
     noComments: string;

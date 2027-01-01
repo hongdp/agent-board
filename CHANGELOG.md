@@ -5,6 +5,23 @@ All notable changes to Agent Board will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2027-01-01
+
+### Added
+- **Safe Zero-Dependency Markdown Rendering (`src/ui/markdown-parser.ts`, `src/ui/Markdown.tsx`)**:
+  - Ticket descriptions, resolution summaries (including `external_summary` and `verification_evidence`), and discussion thread comments now render rich Markdown via pure React JSX (no `dangerouslySetInnerHTML`, no `innerHTML`, no inline `style` attributes, no external runtime dependencies).
+  - Supports headings (mapped to `h4`–`h6` to preserve dialog semantics), bold/italic/strikethrough, inline code (adjacent to CJK text and slashes), fenced code blocks (```` ``` ```` / `~~~` with language header), blockquotes, horizontal rules, nested ordered/unordered lists (2/3/4-space indents), GFM task lists, GFM pipe tables (alignments + `` `a | b` `` and `\|` handling inside accessible scrollable regions with `scope="col"`), and safe `http(s)` links (`target="_blank" rel="noopener noreferrer"`).
+  - Protects `snake_case` identifiers (`config_gen.py`, `allow_home`, `_validate_config()`) with strict word-boundary guards so underscores never turn into accidental italics.
+  - Added localized table and task-checkbox accessibility labels across `en`, `zh-CN`, and `ja`.
+- **Tests**:
+  - Added `tests/markdown.test.ts` (8 unit/security tests) and expanded `tests/e2e/board_ui_e2e.py` to assert real Chromium Markdown rendering, XSS safety, `snake_case` preservation, and zero horizontal overflow at `380px`.
+
+### Changed
+- **Protocol Docs (`docs/protocol.md`)**: Simplified the ticket state machine Mermaid diagram to labeled primary lifecycle transitions and added a complete `Full Transition Matrix` table matching `VALID_TRANSITIONS`.
+
+### Security
+- Raw HTML tags are strictly escaped as text, unsafe URL schemes (`javascript:`, `data:`, `vbscript:`, `file:`, protocol-relative) are stripped to plain labels, remote Markdown images never render `<img>` tags, and block/inline recursion depths are capped to guard against pathological nesting.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

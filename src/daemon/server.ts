@@ -37,7 +37,7 @@ import { BoardService, BoardServiceError } from './service.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 
 type AuthContext =
   | { role: 'admin' }

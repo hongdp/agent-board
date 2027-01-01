@@ -57,7 +57,7 @@ function errorResult(err: unknown) {
 export function createBoardMcpServer(client = new BoardClient()): McpServer {
   const server = new McpServer({
     name: 'agent-board',
-    version: '0.2.0',
+    version: '0.2.1',
   });
 
   // =========================================================================
